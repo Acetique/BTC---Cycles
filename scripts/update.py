@@ -1,4 +1,4 @@
-  import csv, io, json, pathlib, urllib.request, datetime as dt, sys, re, math
+import csv, io, json, pathlib, urllib.request, datetime as dt, sys, re, math
 root=pathlib.Path('data'); root.mkdir(exist_ok=True)
 def fetch(url):
     with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Bitcoin-Cycles/2.3'}),timeout=90) as r:return r.read()
