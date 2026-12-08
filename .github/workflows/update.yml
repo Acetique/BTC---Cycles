@@ -1,9 +1,12 @@
-name: Actualiser Bitcoin Cycles
+
+name: Bitcoin Cycles - Update and Deploy
 
 on:
   workflow_dispatch:
   schedule:
     - cron: '23 8,16 * * *'
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -11,43 +14,53 @@ permissions:
   id-token: write
 
 concurrency:
-  group: bitcoin-pages
+  group: github-pages
   cancel-in-progress: false
 
 jobs:
-  update:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install requests pandas numpy
+
+      - name: Update Bitcoin data
+        run: python scripts/update.py
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Prepare website
+        run: |
+          mkdir -p _site
+          cp index.html _site/
+          cp -r data _site/
+          touch _site/.nojekyll
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          name: github-pages
+          path: _site
+
+  deploy:
+    needs: build
     runs-on: ubuntu-latest
 
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
-      - name: Recuperer le depot
-        uses: actions/checkout@v4
-
-      - name: Recuperer les donnees BTC
-        run: |
-          mkdir -p data
-          python3 -u scripts/update.py
-
-      - name: Preparer le site
-        run: |
-          mkdir -p public
-          cp index.html public/
-          cp -r data public/
-
-      - name: Configurer GitHub Pages
-        uses: actions/configure-pages@v5
-
-      - name: Creer le paquet de publication
-        uses: actions/upload-pages-artifact@v3
-        with:
-          name: github-pages
-          path: public
-
-      - name: Publier le site
-        id: deploy
+      - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4
-        with:
-          artifact_name: github-pages
