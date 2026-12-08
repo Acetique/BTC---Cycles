@@ -5,7 +5,9 @@ def fetch(url):
 def save(name,obj):
     p=root/name; tmp=p.with_suffix('.tmp'); tmp.write_text(json.dumps(obj,separators=(',',':'))); tmp.replace(p)
 def date(x):
-    try:return dt.date.fromisoformat(str(x)[:10]).isoformat()
+    try:
+        if re.fullmatch(r'\d{8}',str(x)):return dt.datetime.strptime(str(x),'%Y%m%d').date().isoformat()
+        return dt.date.fromisoformat(str(x)[:10]).isoformat()
     except ValueError:
         try:return dt.datetime.fromtimestamp(float(x)/(1000 if float(x)>1e12 else 1),dt.timezone.utc).date().isoformat()
         except (ValueError,TypeError,OverflowError,OSError):return None
@@ -38,6 +40,21 @@ def candidates(obj,aliases):
                     if s:found.append((path+'/named',s))
     walk(obj);return found
 
+def point_candidates(obj, aliases):
+    if not isinstance(obj,dict):return []
+    pts=obj.get('points'); out=[]
+    if not isinstance(pts,list) or not pts:return out
+    print('JSON name:',repr(obj.get('name')), 'sample:',repr(obj.get('sample'))[:500], 'first:',repr(pts[0])[:500], 'last:',repr(pts[-1])[:500],flush=True)
+    if isinstance(pts[0],(list,tuple)):
+        for i in range(1,len(pts[0])):
+            out.append((f'points[date,{i}]',rows((r[0],r[i]) for r in pts if isinstance(r,(list,tuple)) and len(r)>i)))
+    elif isinstance(pts[0],dict):
+        datekeys={'date','time','timestamp','t','x','day','datetime'}
+        for k in pts[0]:
+            if norm(k) in aliases | {'value','y','v','price','usd','metric','m'}:
+                out.append(('points/'+k,rows((next((v for a,v in r.items() if norm(a) in datekeys),None),r.get(k)) for r in pts if isinstance(r,dict))))
+    return out
+
 def page_value(slug):
     html=fetch('https://algoros.ai/metrics/'+slug+'/').decode(); plain=re.sub('<[^>]+>',' ',html); m=re.search(r'Today\s*\$\s*([\d,]+(?:\.\d+)?)',plain,re.I)
     if not m:raise ValueError('Valeur Today introuvable')
@@ -47,8 +64,10 @@ for slug,aliases in [('realized-price',{'realizedprice','realized','realprice','
     try:
         obj=json.loads(fetch('https://algoros.ai/data/'+slug+'.json')); ref=page_value(slug)
         # Generic fields allowed ONLY when independently matched to the published metric.
-        c=candidates(obj,aliases)+candidates(obj,{'metric','value','values','data','y','v','m'})
+        c=point_candidates(obj,aliases)+candidates(obj,aliases)+candidates(obj,{'metric','value','values','data','y','v','m'})
+        print(slug,'reference',ref,'candidates',[(p,len(s),s[-1] if s else None) for p,s in c],flush=True)
         if isinstance(obj,list):c.append(('root',rows(obj)))
+        c=[(p,s) for p,s in c if s]
         good=[(p,s) for p,s in c if len(s)>30 and abs(s[-1][1]/ref-1)<.025 and 0<=(today-dt.date.fromisoformat(s[-1][0])).days<=7]
         if not good:raise ValueError('Aucune série validée contre la page publique; clés: '+str(list(obj)[:15] if isinstance(obj,dict) else type(obj)))
         p,s=min(good,key=lambda x:abs(x[1][-1][1]/ref-1));print(slug,p,s[-1], 'reference',ref);save(slug+'.json',{'metric':slug,'series':s,'reference':ref})
@@ -75,5 +94,35 @@ try:
     if not sma or (today-sma[-1][0]).days>7:raise ValueError('SMA récente indisponible')
     save('weekly.json',{'btc':[(d.isoformat(),v) for d,v in sorted(daily.items())],'sma':[(d.isoformat(),v) for d,v in sma]})
 except Exception as e:errors.append(f'SMA: {e}')
+# MVRV Z-Score: independent optional source, no impact on existing publication.
+def z_series(records):
+    n=0; mean=0.; m2=0.; out=[]
+    for d,(market,real) in sorted(records.items()):
+        n+=1; delta=market-mean; mean+=delta/n; m2+=delta*(market-mean)
+        if n>=30 and m2>0: out.append([d,(market-real)/math.sqrt(m2/n)])
+    return out
+try:
+    caps={}
+    def add_cap(row):
+        try:
+            d=date(row['time']); m=float(row['CapMrktCurUSD']); r=float(row['CapRealUSD'])
+            if d and d<today.isoformat() and math.isfinite(m) and math.isfinite(r) and m>0 and r>0: caps[d]=(m,r)
+        except (KeyError,TypeError,ValueError): pass
+    for row in csv.DictReader(io.StringIO(raw)): add_cap(row)
+    if not caps: raise ValueError('Capitalisations historiques indisponibles')
+    start=max(caps)
+    url='https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=CapMrktCurUSD,CapRealUSD&frequency=1d&page_size=10000&start_time='+start
+    if (today-dt.date.fromisoformat(start)).days>2:
+        while url:
+            page=json.loads(fetch(url))
+            for row in page.get('data',[]): add_cap(row)
+            url=page.get('next_page_url')
+    z=z_series(caps)
+    if not z or (today-dt.date.fromisoformat(z[-1][0])).days>7: raise ValueError('Capitalisations récentes indisponibles')
+    save('mvrv-zscore.json',{'metric':'mvrv-zscore','source':'Coin Metrics · écart-type cumulatif population','series':z})
+    print('MVRV Z-Score:',z[-1], 'points:',len(z))
+except Exception as e:
+    print('MVRV Z-Score indisponible:',e,file=sys.stderr)
+
 for e in errors:print(e,file=sys.stderr)
 sys.exit(bool(errors))
