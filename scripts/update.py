@@ -94,33 +94,29 @@ try:
     if not sma or (today-sma[-1][0]).days>7:raise ValueError('SMA récente indisponible')
     save('weekly.json',{'btc':[(d.isoformat(),v) for d,v in sorted(daily.items())],'sma':[(d.isoformat(),v) for d,v in sma]})
 except Exception as e:errors.append(f'SMA: {e}')
-# MVRV Z-Score: independent optional source, no impact on existing publication.
-def z_series(records):
-    n=0; mean=0.; m2=0.; out=[]
-    for d,(market,real) in sorted(records.items()):
-        n+=1; delta=market-mean; mean+=delta/n; m2+=delta*(market-mean)
-        if n>=30 and m2>0: out.append([d,(market-real)/math.sqrt(m2/n)])
-    return out
+# MVRV Z-Score: Algoros, independent of the other metrics.
 try:
-    caps={}
-    def add_cap(row):
-        try:
-            d=date(row['time']); m=float(row['CapMrktCurUSD']); r=float(row['CapRealUSD'])
-            if d and d<today.isoformat() and math.isfinite(m) and math.isfinite(r) and m>0 and r>0: caps[d]=(m,r)
-        except (KeyError,TypeError,ValueError): pass
-    for row in csv.DictReader(io.StringIO(raw)): add_cap(row)
-    if not caps: raise ValueError('Capitalisations historiques indisponibles')
-    start=max(caps)
-    url='https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=CapMrktCurUSD,CapRealUSD&frequency=1d&page_size=10000&start_time='+start
-    if (today-dt.date.fromisoformat(start)).days>2:
-        while url:
-            page=json.loads(fetch(url))
-            for row in page.get('data',[]): add_cap(row)
-            url=page.get('next_page_url')
-    z=z_series(caps)
-    if not z or (today-dt.date.fromisoformat(z[-1][0])).days>7: raise ValueError('Capitalisations récentes indisponibles')
-    save('mvrv-zscore.json',{'metric':'mvrv-zscore','source':'Coin Metrics · écart-type cumulatif population','series':z})
-    print('MVRV Z-Score:',z[-1], 'points:',len(z))
+    obj=json.loads(fetch('https://algoros.ai/data/mvrv-z-score.json'))
+    if obj.get('name')!='mvrv-z-score' or obj.get('sample') is not False:
+        raise ValueError('Identité de série ou échantillon incompatible')
+    pts=obj['points']; values={}
+    for row in pts:
+        if not isinstance(row,list) or len(row)!=3:
+            raise ValueError('Structure inattendue des points Z-Score')
+        d=date(row[0])
+        if row[2] is None: continue
+        v=float(row[2]); price=float(row[1])
+        if d and d<today.isoformat() and math.isfinite(v) and math.isfinite(price) and price>0:
+            values[d]=v
+    z=sorted(values.items())
+    if len(z)<365 or (today-dt.date.fromisoformat(z[-1][0])).days>7:
+        raise ValueError('Historique Z-Score insuffisant ou ancien')
+    if not any(v<0 for _,v in z) or not any(v>0 for _,v in z):
+        raise ValueError('Série signée inattendue')
+    if max(abs(v) for _,v in z)>100:
+        raise ValueError('Échelle Z-Score incohérente')
+    save('mvrv-zscore.json',{'metric':'mvrv-zscore','source':'Algoros · historique cumulatif','series':z})
+    print('MVRV Z-Score Algoros:',z[-1], 'points:',len(z))
 except Exception as e:
     print('MVRV Z-Score indisponible:',e,file=sys.stderr)
 
