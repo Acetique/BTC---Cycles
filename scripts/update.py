@@ -1,11 +1,13 @@
-import csv, io, json, pathlib, urllib.request, datetime as dt, sys, re, math
+  import csv, io, json, pathlib, urllib.request, datetime as dt, sys, re, math
 root=pathlib.Path('data'); root.mkdir(exist_ok=True)
 def fetch(url):
     with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Bitcoin-Cycles/2.3'}),timeout=90) as r:return r.read()
 def save(name,obj):
     p=root/name; tmp=p.with_suffix('.tmp'); tmp.write_text(json.dumps(obj,separators=(',',':'))); tmp.replace(p)
 def date(x):
-    try:return dt.date.fromisoformat(str(x)[:10]).isoformat()
+    try:
+        if re.fullmatch(r'\d{8}',str(x)):return dt.datetime.strptime(str(x),'%Y%m%d').date().isoformat()
+        return dt.date.fromisoformat(str(x)[:10]).isoformat()
     except ValueError:
         try:return dt.datetime.fromtimestamp(float(x)/(1000 if float(x)>1e12 else 1),dt.timezone.utc).date().isoformat()
         except (ValueError,TypeError,OverflowError,OSError):return None
@@ -38,6 +40,21 @@ def candidates(obj,aliases):
                     if s:found.append((path+'/named',s))
     walk(obj);return found
 
+def point_candidates(obj, aliases):
+    if not isinstance(obj,dict):return []
+    pts=obj.get('points'); out=[]
+    if not isinstance(pts,list) or not pts:return out
+    print('JSON name:',repr(obj.get('name')), 'sample:',repr(obj.get('sample'))[:500], 'first:',repr(pts[0])[:500], 'last:',repr(pts[-1])[:500],flush=True)
+    if isinstance(pts[0],(list,tuple)):
+        for i in range(1,len(pts[0])):
+            out.append((f'points[date,{i}]',rows((r[0],r[i]) for r in pts if isinstance(r,(list,tuple)) and len(r)>i)))
+    elif isinstance(pts[0],dict):
+        datekeys={'date','time','timestamp','t','x','day','datetime'}
+        for k in pts[0]:
+            if norm(k) in aliases | {'value','y','v','price','usd','metric','m'}:
+                out.append(('points/'+k,rows((next((v for a,v in r.items() if norm(a) in datekeys),None),r.get(k)) for r in pts if isinstance(r,dict))))
+    return out
+
 def page_value(slug):
     html=fetch('https://algoros.ai/metrics/'+slug+'/').decode(); plain=re.sub('<[^>]+>',' ',html); m=re.search(r'Today\s*\$\s*([\d,]+(?:\.\d+)?)',plain,re.I)
     if not m:raise ValueError('Valeur Today introuvable')
@@ -47,8 +64,10 @@ for slug,aliases in [('realized-price',{'realizedprice','realized','realprice','
     try:
         obj=json.loads(fetch('https://algoros.ai/data/'+slug+'.json')); ref=page_value(slug)
         # Generic fields allowed ONLY when independently matched to the published metric.
-        c=candidates(obj,aliases)+candidates(obj,{'metric','value','values','data','y','v','m'})
+        c=point_candidates(obj,aliases)+candidates(obj,aliases)+candidates(obj,{'metric','value','values','data','y','v','m'})
+        print(slug,'reference',ref,'candidates',[(p,len(s),s[-1] if s else None) for p,s in c],flush=True)
         if isinstance(obj,list):c.append(('root',rows(obj)))
+        c=[(p,s) for p,s in c if s]
         good=[(p,s) for p,s in c if len(s)>30 and abs(s[-1][1]/ref-1)<.025 and 0<=(today-dt.date.fromisoformat(s[-1][0])).days<=7]
         if not good:raise ValueError('Aucune série validée contre la page publique; clés: '+str(list(obj)[:15] if isinstance(obj,dict) else type(obj)))
         p,s=min(good,key=lambda x:abs(x[1][-1][1]/ref-1));print(slug,p,s[-1], 'reference',ref);save(slug+'.json',{'metric':slug,'series':s,'reference':ref})
