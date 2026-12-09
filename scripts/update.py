@@ -120,5 +120,25 @@ try:
 except Exception as e:
     print('MVRV Z-Score indisponible:',e,file=sys.stderr)
 
+# Optional on-chain series: reject unknown schema or stale values; keep last valid file.
+for slug in ('reserve-risk','puell-multiple','rhodl'):
+    try:
+        obj=json.loads(fetch('https://algoros.ai/data/'+slug+'.json'))
+        if obj.get('name')!=slug or obj.get('sample') is not False: raise ValueError('Identité ou échantillon incompatible')
+        pts=obj['points']
+        if not all(isinstance(r,list) and len(r)==3 for r in pts): raise ValueError('Structure inattendue')
+        vals=rows((r[0],r[2]) for r in pts if r[2] is not None)
+        vals=[(d,v) for d,v in vals if d<today.isoformat()]
+        if len(vals)<1460 or not 0<=(today-dt.date.fromisoformat(vals[-1][0])).days<=7: raise ValueError('Historique insuffisant ou ancien')
+        html=fetch('https://algoros.ai/metrics/'+slug+'/').decode()
+        plain=re.sub('<[^>]+>',' ',html)
+        match=re.search(r'Today\s*([\d,]+(?:\.\d+)?)',plain,re.I)
+        if not match: raise ValueError('Référence publique introuvable')
+        ref=float(match.group(1).replace(',',''))
+        if ref<=0 or abs(vals[-1][1]/ref-1)>.05: raise ValueError('Dernière valeur incompatible avec la page publique')
+        save(slug+'.json',{'metric':slug,'source':'Algoros','series':vals,'reference':ref})
+        print(slug,vals[-1],len(vals),flush=True)
+    except Exception as e: print('OPTIONNEL',slug,e,file=sys.stderr)
+
 for e in errors:print(e,file=sys.stderr)
 sys.exit(bool(errors))
