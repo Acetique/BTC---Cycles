@@ -140,5 +140,33 @@ for slug in ('reserve-risk','puell-multiple','rhodl'):
         print(slug,vals[-1],len(vals),flush=True)
     except Exception as e: print('OPTIONNEL',slug,e,file=sys.stderr)
 
+# Algoros daily SMA: derive USD from the same daily close and ratio.
+try:
+    slug='200-week-ma'
+    obj=json.loads(fetch('https://algoros.ai/data/'+slug+'.json'))
+    if obj.get('name')!=slug or obj.get('sample') is not False:
+        raise ValueError('Identité ou échantillon incompatible')
+    pts=obj['points']
+    if not all(isinstance(r,list) and len(r)==3 for r in pts):
+        raise ValueError('Structure inattendue')
+    vals={}; ratios={}
+    for day,price,ratio in pts:
+        if price is None or ratio is None: continue
+        d=date(day); price=float(price); ratio=float(ratio)
+        if d and d<today.isoformat() and math.isfinite(price) and math.isfinite(ratio) and price>0 and ratio>0:
+            vals[d]=price/ratio; ratios[d]=ratio
+    s=sorted(vals.items())
+    if len(s)<365 or not 0<=(today-dt.date.fromisoformat(s[-1][0])).days<=3:
+        raise ValueError('Historique insuffisant ou ancien')
+    plain=re.sub('<[^>]+>',' ',fetch('https://algoros.ai/metrics/'+slug+'/').decode())
+    match=re.search(r'Today\s*([\d,]+(?:\.\d+)?)',plain,re.I)
+    if not match or abs(ratios[s[-1][0]]-float(match.group(1).replace(',','')))>0.015:
+        raise ValueError('Ratio incompatible avec la page publique')
+    if not 1000< s[-1][1]<1000000: raise ValueError('SMA USD incohérente')
+    save('sma200-algoros.json',{'metric':slug,'source':'Algoros · SMA reconstituée','series':s})
+    print('SMA Algoros',s[-1],len(s),flush=True)
+except Exception as e:
+    print('SMA Algoros indisponible; secours hebdomadaire:',e,file=sys.stderr)
+
 for e in errors:print(e,file=sys.stderr)
 sys.exit(bool(errors))
