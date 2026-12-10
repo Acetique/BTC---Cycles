@@ -177,5 +177,5 @@ if(matchMedia('(max-width:700px)').matches)document.querySelector('.guideBody').
 function setAllSections(open){document.querySelectorAll('main details').forEach(section=>{section.open=open;});}
 document.getElementById('openAllSections').addEventListener('click',()=>setAllSections(true));
 document.getElementById('closeAllSections').addEventListener('click',()=>setAllSections(false));
-document.getElementById('openAllCharts').addEventListener('click',()=>{document.querySelectorAll('#chartsSection details.chartFold').forEach(chart=>{chart.open=true;});});
+document.getElementById('openAllCharts').addEventListener('click',()=>{document.querySelectorAll('main details.chartFold').forEach(chart=>{chart.open=true;});});
 </script></html>
