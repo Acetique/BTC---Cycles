@@ -308,6 +308,40 @@ try:
     save('custom-mctc.json',{'metric':'mctc','source':source+' · capitalisation / revenus miniers USD cumulés','series':s})
     print('Custom MCTC',s[-1],len(s),source,flush=True)
 except Exception as e: print('OPTIONNEL custom MCTC:',e,file=sys.stderr)
+# Firsthand Bitcoin fallback: accept only daily, continuous revenue history.
+if not (root/'custom-mctc.json').exists() or (today-dt.date.fromisoformat(json.loads((root/'custom-mctc.json').read_text())['series'][-1][0])).days>2:
+    try:
+        def fh_series(key):
+            obj=json.loads(fetch('https://firsthandbitcoin.com/data/api/series/'+key+'.json'))
+            if obj.get('source')!='Firsthand Bitcoin': raise ValueError('Source inattendue')
+            for field in ('data','series','points','values'):
+                a=obj.get(field)
+                if isinstance(a,list):
+                    out={}
+                    for r in a:
+                        if isinstance(r,dict): d=date(r.get('date',r.get('time',r.get('t')))); v=r.get('value',r.get('v'))
+                        elif isinstance(r,list) and len(r)==2: d=date(r[0]); v=r[1]
+                        else: continue
+                        if d and v is not None and d<today.isoformat():
+                            v=float(v)
+                            if math.isfinite(v) and v>=0: out[d]=v
+                    if len(out)>1460: return out
+            raise ValueError('Format Firsthand non reconnu: '+str(list(obj)))
+        rev=fh_series('revenue'); cap=fh_series('mcap')
+        # No invented zero revenues after the first available priced day.
+        start=min(rev)
+        if start>'2010-07-18': raise ValueError('Revenus trop tardifs: '+start)
+        records=[{'time':d,'RevUSD':rev[d],'CapMrktCurUSD':cap.get(d)} for d in sorted(rev)]
+        # Before reliable USD pricing, no USD revenue can be established.
+        if start>'2009-01-09':
+            day=dt.date(2009,1,3)
+            while day<dt.date.fromisoformat(start):
+                records.append({'time':day.isoformat(),'RevUSD':None,'CapMrktCurUSD':None}); day+=dt.timedelta(days=1)
+        s=mctc_from_rows(records)
+        save('custom-mctc.json',{'metric':'mctc','source':'Firsthand Bitcoin · revenus USD cumulés depuis '+start,'series':s,'attribution':'Data: Firsthand Bitcoin','url':'https://firsthandbitcoin.com/data'})
+        print('Custom MCTC Firsthand',s[-1],len(s),flush=True)
+    except Exception as e: print('OPTIONNEL MCTC Firsthand:',e,file=sys.stderr)
+
 # mCTC requires independently validated miner-owned supply; no proxy substituted.
 print('OPTIONNEL custom mCTC: source historique des avoirs miniers non validée',flush=True)
 
