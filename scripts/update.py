@@ -229,5 +229,28 @@ try:
     print(slug,s[-1],len(s))
 except Exception as e: print('OPTIONNEL profit:',e,file=sys.stderr)
 
+# Volume profile: daily Coinbase BTC-USD candles, incremental cache.
+try:
+    import time
+    cache=root/'volume-profile.json'; candles={}
+    if cache.exists():
+        for r in json.loads(cache.read_text()).get('candles',[]): candles[r[0]]=r
+    start=dt.date.fromisoformat(max(candles))-dt.timedelta(days=3) if candles else dt.date(2015,1,1)
+    while start<today:
+        end=min(today,start+dt.timedelta(days=250))
+        url=f'https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400&start={start}T00:00:00Z&end={end}T00:00:00Z'
+        batch=json.loads(fetch(url))
+        if not isinstance(batch,list): raise ValueError('Réponse Coinbase invalide')
+        for r in batch:
+            if len(r)!=6: continue
+            d=dt.datetime.fromtimestamp(r[0],dt.timezone.utc).date(); low,high,op,cl,vol=map(float,r[1:])
+            if start<=d<end and all(math.isfinite(v) for v in (low,high,op,cl,vol)) and 0<low<=min(op,cl)<=max(op,cl)<=high and vol>=0:
+                candles[d.isoformat()]=[d.isoformat(),low,high,op,cl,vol]
+        start=end; time.sleep(.2)
+    if len(candles)<30 or (today-dt.date.fromisoformat(max(candles))).days>3: raise ValueError('Historique volume insuffisant ou ancien')
+    save('volume-profile.json',{'source':'Coinbase BTC-USD','granularity':86400,'candles':[candles[k] for k in sorted(candles)]})
+    print('Volume Profile:',len(candles),min(candles),max(candles))
+except Exception as e: print('OPTIONNEL Volume Profile:',e,file=sys.stderr)
+
 for e in errors:print(e,file=sys.stderr)
 sys.exit(bool(errors))
