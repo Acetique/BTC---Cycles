@@ -252,5 +252,46 @@ try:
     print('Volume Profile:',len(candles),min(candles),max(candles))
 except Exception as e: print('OPTIONNEL Volume Profile:',e,file=sys.stderr)
 
+# Additional custom risk metrics. Optional; retain last valid series on failure.
+for slug in ('fees','terminal-price'):
+    try:
+        obj=json.loads(fetch('https://algoros.ai/data/'+slug+'.json'))
+        if obj.get('name')!=slug or obj.get('sample') is not False: raise ValueError('Identité incompatible')
+        vals={}
+        for day,price,value in obj['points']:
+            if value is None: continue
+            d=date(day); v=float(value); price=float(price)
+            if d and d<today.isoformat() and math.isfinite(v) and math.isfinite(price) and price>0 and v>=0 and (slug!='terminal-price' or v>0):
+                vals[d]=v if slug=='fees' else price/v
+        s=sorted(vals.items())
+        if len(s)<1460 or (today-dt.date.fromisoformat(s[-1][0])).days>7: raise ValueError('Historique insuffisant ou ancien')
+        save('custom-'+slug+'.json',{'metric':slug,'source':'Algoros','series':s})
+        print('Custom',slug,s[-1],len(s))
+    except Exception as e: print('OPTIONNEL custom',slug,e,file=sys.stderr)
+# MCTC: market capitalization / cumulative USD miner revenue, only with complete history.
+try:
+    rr=sorted(csv.DictReader(io.StringIO(raw)),key=lambda r:r['time']); cumulative=0.; s=[]; started=False; previous=None
+    for r in rr:
+        d=date(r['time'])
+        if not d or d>=today.isoformat(): continue
+        if previous and (dt.date.fromisoformat(d)-dt.date.fromisoformat(previous)).days!=1: raise ValueError('Historique discontinu')
+        previous=d
+        if not started and d>'2009-01-09': raise ValueError('Historique minier incomplet')
+        started=True
+        rev=r.get('RevUSD'); cap=r.get('CapMrktCurUSD')
+        if not rev:
+            if d<'2010-07-18': continue
+            raise ValueError('RevUSD manquant')
+        v=float(rev)
+        if not math.isfinite(v) or v<0: raise ValueError('RevUSD invalide')
+        cumulative+=v
+        if cap and cumulative>0:
+            ratio=float(cap)/cumulative
+            if math.isfinite(ratio) and ratio>0:s.append((d,ratio))
+    if len(s)<1460 or (today-dt.date.fromisoformat(s[-1][0])).days>7: raise ValueError('Historique MCTC insuffisant ou ancien')
+    save('custom-mctc.json',{'metric':'mctc','source':'Coin Metrics · capitalisation / revenus miniers USD cumulés','series':s})
+    print('Custom MCTC',s[-1],len(s))
+except Exception as e: print('OPTIONNEL custom MCTC',e,file=sys.stderr)
+
 for e in errors:print(e,file=sys.stderr)
 sys.exit(bool(errors))
