@@ -268,30 +268,48 @@ for slug in ('fees','terminal-price'):
         save('custom-'+slug+'.json',{'metric':slug,'source':'Algoros','series':s})
         print('Custom',slug,s[-1],len(s))
     except Exception as e: print('OPTIONNEL custom',slug,e,file=sys.stderr)
-# MCTC: market capitalization / cumulative USD miner revenue, only with complete history.
-try:
-    rr=sorted(csv.DictReader(io.StringIO(raw)),key=lambda r:r['time']); cumulative=0.; s=[]; started=False; previous=None
-    for r in rr:
+# MCTC: try Community API when the CSV omits mining revenue.
+def mctc_from_rows(records):
+    cumulative=0.; result=[]; previous=None; started=False
+    for r in sorted(records,key=lambda r:r['time']):
         d=date(r['time'])
         if not d or d>=today.isoformat(): continue
-        if previous and (dt.date.fromisoformat(d)-dt.date.fromisoformat(previous)).days!=1: raise ValueError('Historique discontinu')
-        previous=d
-        if not started and d>'2009-01-09': raise ValueError('Historique minier incomplet')
-        started=True
+        day=dt.date.fromisoformat(d)
+        if previous is not None and (day-previous).days!=1: raise ValueError('Historique discontinu')
+        if previous is None and d>'2009-01-09': raise ValueError('Historique minier incomplet')
+        previous=day
         rev=r.get('RevUSD'); cap=r.get('CapMrktCurUSD')
-        if not rev:
-            if d<'2010-07-18': continue
-            raise ValueError('RevUSD manquant')
+        if rev in (None,''):
+            if d<'2010-07-18' and not started: continue
+            raise ValueError('RevUSD manquant '+d)
         v=float(rev)
         if not math.isfinite(v) or v<0: raise ValueError('RevUSD invalide')
+        started=started or v>0
         cumulative+=v
-        if cap and cumulative>0:
+        if cap not in (None,'') and cumulative>0:
             ratio=float(cap)/cumulative
-            if math.isfinite(ratio) and ratio>0:s.append((d,ratio))
-    if len(s)<1460 or (today-dt.date.fromisoformat(s[-1][0])).days>7: raise ValueError('Historique MCTC insuffisant ou ancien')
-    save('custom-mctc.json',{'metric':'mctc','source':'Coin Metrics · capitalisation / revenus miniers USD cumulés','series':s})
-    print('Custom MCTC',s[-1],len(s))
-except Exception as e: print('OPTIONNEL custom MCTC',e,file=sys.stderr)
+            if math.isfinite(ratio) and ratio>0: result.append((d,ratio))
+    if len(result)<1460 or (today-dt.date.fromisoformat(result[-1][0])).days>7: raise ValueError('Historique MCTC insuffisant ou ancien')
+    return result
+try:
+    try:
+        s=mctc_from_rows(list(csv.DictReader(io.StringIO(raw))))
+        source='Coin Metrics CSV'
+    except Exception as e:
+        print('MCTC CSV:',e,'; tentative API Community',flush=True)
+        from urllib.parse import urlencode, urlparse
+        base='https://community-api.coinmetrics.io/v4/timeseries/asset-metrics'
+        url=base+'?'+urlencode({'assets':'btc','metrics':'RevUSD,CapMrktCurUSD','frequency':'1d','start_time':'2009-01-03','end_time':today.isoformat(),'page_size':1000})
+        records=[]; seen=set()
+        while url:
+            if url in seen or len(seen)>=30 or urlparse(url).hostname!='community-api.coinmetrics.io': raise ValueError('Pagination API invalide')
+            seen.add(url); obj=json.loads(fetch(url)); records.extend(obj['data']); url=obj.get('next_page_url')
+        s=mctc_from_rows(records); source='Coin Metrics Community API'
+    save('custom-mctc.json',{'metric':'mctc','source':source+' · capitalisation / revenus miniers USD cumulés','series':s})
+    print('Custom MCTC',s[-1],len(s),source,flush=True)
+except Exception as e: print('OPTIONNEL custom MCTC:',e,file=sys.stderr)
+# mCTC requires independently validated miner-owned supply; no proxy substituted.
+print('OPTIONNEL custom mCTC: source historique des avoirs miniers non validée',flush=True)
 
 for e in errors:print(e,file=sys.stderr)
 sys.exit(bool(errors))
