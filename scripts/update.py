@@ -169,25 +169,45 @@ except Exception as e:
     print('SMA Algoros indisponible; secours hebdomadaire:',e,file=sys.stderr)
 
 
-# V15.7: use the existing Coin Metrics public CSV for additional metrics.
+# V15.8: Algoros daily whale metrics; preserve previous valid series on partial failure.
 try:
-    fields = ['PriceUSD','SplyAdrBalNtv1K','AdrBalNtv100Cnt','AdrBalNtv1KCnt','AdrBalNtv10KCnt','TxTfrValAbUSD1MCnt','TxTfrValAbUSD1MUSD']
-    reader = csv.DictReader(io.StringIO(raw))
-    available = [f for f in fields if f in (reader.fieldnames or [])]
-    records = []
-    for row in reader:
-        d = date(row.get('time'))
-        if not d or d >= today.isoformat(): continue
-        rec = {'time':d}
-        for f in available:
+    records = {}
+    old = root/'whales.json'
+    if old.exists():
+        for r in json.loads(old.read_text()).get('data', []):
+            records[r['time']] = r
+    mapping = {'addresses-100-btc':'AdrBalNtv100Cnt', 'addresses-1k-btc':'AdrBalNtv1KCnt', 'addresses-10k-btc':'AdrBalNtv10KCnt', 'whale-transactions':'TxTfrValAbUSD1MCnt', 'whale-volume':'TxTfrValAbUSD1MUSD', 'whale-supply':'WhaleSupplyPct'}
+    supply = {}
+    if 'raw' in globals():
+        for r in csv.DictReader(io.StringIO(raw)):
             try:
-                v = float(row[f])
-                if math.isfinite(v) and v >= 0: rec[f] = v
-            except (ValueError, TypeError, KeyError): pass
-        if len(rec)>1: records.append(rec)
-    if not any(any(f in r for f in fields[1:]) for r in records): raise ValueError('Aucune métrique baleines dans CSV')
-    save('whales.json', {'source':'Coin Metrics Community CSV','data':records})
-    print('Baleines:',available, len(records))
+                d=date(r['time']); v=float(r['SplyCur'])
+                if d and math.isfinite(v) and 0<v<=21000000: supply[d]=v
+            except (KeyError, ValueError, TypeError): pass
+    successes=[]
+    for slug, field in mapping.items():
+        try:
+            obj=json.loads(fetch('https://algoros.ai/data/'+slug+'.json'))
+            if obj.get('name')!=slug or obj.get('sample') is not False: raise ValueError('Identité ou échantillon incompatible')
+            vals={}
+            for row in obj['points']:
+                if not isinstance(row,list) or len(row)!=3: raise ValueError('Structure inattendue')
+                d=date(row[0])
+                if not d or d>=today.isoformat() or row[2] is None: continue
+                price=float(row[1]); v=float(row[2])
+                if not math.isfinite(v) or v<0 or not math.isfinite(price) or price<=0: raise ValueError('Valeur incohérente')
+                if field=='WhaleSupplyPct' and v>100: raise ValueError('Pourcentage hors échelle')
+                if field.endswith('Cnt') and (v!=int(v) or v>21000000): raise ValueError('Nombre incohérent')
+                vals[d]=(price,v)
+            if len(vals)<365 or (today-dt.date.fromisoformat(max(vals))).days>7: raise ValueError('Historique insuffisant ou ancien')
+            if field=='WhaleSupplyPct' and max(v for _,v in vals.values())<=1: raise ValueError('Échelle pourcentage non confirmée')
+            for d,(price,v) in vals.items():
+                r=records.setdefault(d,{'time':d}); r['PriceUSD']=price; r[field]=v
+                if field=='WhaleSupplyPct' and d in supply: r['SplyAdrBalNtv1K']=v*supply[d]/100
+            successes.append(slug); print('Baleines Algoros',slug,len(vals),max(vals),vals[max(vals)][1],flush=True)
+        except Exception as e: print('OPTIONNEL baleines',slug,e,file=sys.stderr)
+    if not successes: raise ValueError('Aucune série Algoros validée; ancien fichier conservé')
+    save('whales.json',{'source':'Algoros; avoirs BTC estimés via SplyCur Coin Metrics','data':[records[d] for d in sorted(records)]})
 except Exception as e: print('OPTIONNEL baleines:',e,file=sys.stderr)
 
 # Supply in profit: require explicit metric identity, full sample and percent units.
