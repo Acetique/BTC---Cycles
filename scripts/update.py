@@ -168,5 +168,46 @@ try:
 except Exception as e:
     print('SMA Algoros indisponible; secours hebdomadaire:',e,file=sys.stderr)
 
+
+# V15.7: use the existing Coin Metrics public CSV for additional metrics.
+try:
+    fields = ['PriceUSD','SplyAdrBalNtv1K','AdrBalNtv100Cnt','AdrBalNtv1KCnt','AdrBalNtv10KCnt','TxTfrValAbUSD1MCnt','TxTfrValAbUSD1MUSD']
+    reader = csv.DictReader(io.StringIO(raw))
+    available = [f for f in fields if f in (reader.fieldnames or [])]
+    records = []
+    for row in reader:
+        d = date(row.get('time'))
+        if not d or d >= today.isoformat(): continue
+        rec = {'time':d}
+        for f in available:
+            try:
+                v = float(row[f])
+                if math.isfinite(v) and v >= 0: rec[f] = v
+            except (ValueError, TypeError, KeyError): pass
+        if len(rec)>1: records.append(rec)
+    if not any(any(f in r for f in fields[1:]) for r in records): raise ValueError('Aucune métrique baleines dans CSV')
+    save('whales.json', {'source':'Coin Metrics Community CSV','data':records})
+    print('Baleines:',available, len(records))
+except Exception as e: print('OPTIONNEL baleines:',e,file=sys.stderr)
+
+# Supply in profit: require explicit metric identity, full sample and percent units.
+try:
+    slug='supply-in-profit'
+    obj=json.loads(fetch('https://algoros.ai/data/'+slug+'.json'))
+    if obj.get('name')!=slug or obj.get('sample') is not False: raise ValueError('Identité ou échantillon incompatible')
+    pts=obj['points']; vals={}
+    for row in pts:
+        if not isinstance(row,list) or len(row)!=3: raise ValueError('Structure inattendue')
+        d=date(row[0])
+        if row[2] is None: continue
+        v=float(row[2])
+        if d and d<today.isoformat() and math.isfinite(v) and 0<=v<=100: vals[d]=v
+        elif d and d<today.isoformat(): raise ValueError('Valeur hors échelle')
+    s=sorted(vals.items())
+    if len(s)<365 or max(v for _,v in s)<=1 or (today-dt.date.fromisoformat(s[-1][0])).days>7: raise ValueError('Historique ou échelle incompatible')
+    save(slug+'.json',{'metric':slug,'source':'Algoros','series':s})
+    print(slug,s[-1],len(s))
+except Exception as e: print('OPTIONNEL profit:',e,file=sys.stderr)
+
 for e in errors:print(e,file=sys.stderr)
 sys.exit(bool(errors))
