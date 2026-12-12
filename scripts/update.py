@@ -255,21 +255,22 @@ for kind in ('usdt','gold'):
         else:
             # Spot gold: independent daily CSV sources, validate coverage and freshness.
             failures=[]
-            for url,source in [('https://stooq.com/q/d/l/?s=xauusd&i=d','Stooq · XAU/USD'),('https://query1.finance.yahoo.com/v8/finance/chart/GC=F?period1=1279411200&period2='+str(int(dt.datetime.now(dt.timezone.utc).timestamp()))+'&interval=1d','Yahoo Finance · GC=F (contrats à terme, approximation)')]:
+            for url,source in [('https://crystalballmarkets.com/markets/data/xauusd-since-1999.csv','Crystal Ball Markets · XAU/USD (référence quotidienne)'),('https://stooq.com/q/d/l/?s=xauusd&i=d','Stooq · XAU/USD'),('https://query1.finance.yahoo.com/v8/finance/chart/GC=F?period1=1279411200&period2='+str(int(dt.datetime.now(dt.timezone.utc).timestamp()))+'&interval=1d','Yahoo Finance · GC=F (contrats à terme, approximation)')]:
                 try:
                     raw=fetch(url).decode('utf-8-sig')
                     if 'yahoo' in url:
                         j=json.loads(raw)['chart']['result'][0]
                         denom=dict(rows(zip(j['timestamp'],j['indicators']['quote'][0]['close'])))
                     else:
-                        denom=dict(rows((r.get('Date',r.get('TIME_PERIOD')),r.get('Close',r.get('OBS_VALUE'))) for r in csv.DictReader(io.StringIO(raw))))
+                        denom=dict(rows((r.get('Date',r.get('TIME_PERIOD')),r.get('Rate',r.get('Close',r.get('OBS_VALUE')))) for r in csv.DictReader(io.StringIO(raw))))
                     denom={d:v for d,v in denom.items() if d<today.isoformat() and 100<v<20000}
-                    if len(denom)<365 or (today-dt.date.fromisoformat(max(denom))).days>7:raise ValueError('Historique or insuffisant ou ancien')
+                    if len(denom)<365 or min(denom)>'2010-08-02' or (today-dt.date.fromisoformat(max(denom))).days>7:raise ValueError('Historique or insuffisant ou ancien')
+                    denom={d:v for d,v in denom.items() if d>='2010-08-01'}
                     break
                 except Exception as e:failures.append(str(e))
             else:raise ValueError('Sources or indisponibles: '+'; '.join(failures))
             save('gold-price.json',{'source':source,'series':sorted(denom.items())})
-        series=[(d,v/denom[d]) for d,v in sorted(btc.items()) if d in denom and d<today.isoformat() and denom[d]>0]
+        series=[(d,v/denom[d]) for d,v in sorted(btc.items()) if d in denom and '2010-08-01'<=d<today.isoformat() and denom[d]>0]
         if len(series)<30 or (today-dt.date.fromisoformat(series[-1][0])).days>7:raise ValueError('Historique insuffisant ou ancien')
         save('ratio-'+kind+'.json',{'source':source,'series':series})
         print('Ratio',kind,len(series),series[-1])
