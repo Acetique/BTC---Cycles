@@ -227,5 +227,40 @@ for slug in ('fees','terminal-price'):
         save('custom-'+slug+'.json',{'metric':slug,'source':'Algoros','series':s})
         print('Custom',slug,s[-1],len(s))
     except Exception as e: print('OPTIONNEL custom',slug,e,file=sys.stderr)
+# Optional comparison ratios; keep previous valid data if a provider fails.
+for kind in ('usdt','gold'):
+    try:
+        btc=dict(json.loads((root/'weekly.json').read_text())['btc'])
+        if kind=='usdt':
+            # Algoros/CryptoRank: dominance in percentage points, not a fraction.
+            from urllib.parse import urlencode
+            symbol='ONCHAIN:USDT_DOMINANCE'
+            denom={}
+            start=dt.date(2016,11,25)
+            def epoch(d):return int(dt.datetime.combine(d,dt.time(),tzinfo=dt.timezone.utc).timestamp())
+            while start<today:
+                end=min(today,start+dt.timedelta(days=365))
+                query=urlencode({'symbols':symbol,'interval':'1d','from':epoch(start),'to':epoch(end)-1})
+                obj=json.loads(fetch('https://charts.algoros.ai/api/market/candles?'+query))
+                if obj.get('interval')!='1d':raise ValueError('Intervalle Algoros inattendu')
+                bars=obj['results'][symbol]['bars']
+                for bar in bars:
+                    if len(bar)!=6:raise ValueError('Structure Algoros inattendue')
+                    d=dt.datetime.fromtimestamp(bar[0],dt.timezone.utc).date()
+                    v=float(bar[4])
+                    if start<=d<end and math.isfinite(v) and 0<v<=100:denom[d.isoformat()]=v
+                start=end
+            if len(denom)<365 or (today-dt.date.fromisoformat(max(denom))).days>7:raise ValueError('Dominance Algoros insuffisante ou ancienne')
+            source='Algoros / CryptoRank · USDT Dominance (%) · CC BY-SA 4.0'
+        else:
+            raw=fetch('https://stooq.com/q/d/l/?s=xauusd&i=d').decode('utf-8-sig')
+            denom=dict(rows((r['Date'],r['Close']) for r in csv.DictReader(io.StringIO(raw))))
+            source='Stooq · XAU/USD · jours cotés'
+        series=[(d,v/denom[d]) for d,v in sorted(btc.items()) if d in denom and d<today.isoformat() and denom[d]>0]
+        if len(series)<30 or (today-dt.date.fromisoformat(series[-1][0])).days>7:raise ValueError('Historique insuffisant ou ancien')
+        save('ratio-'+kind+'.json',{'source':source,'series':series})
+        print('Ratio',kind,len(series),series[-1])
+    except Exception as e:print('OPTIONNEL ratio',kind,e,file=sys.stderr)
+
 for e in errors:print(e,file=sys.stderr)
 sys.exit(bool(errors))
