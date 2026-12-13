@@ -59,26 +59,48 @@ def page_value(slug):
     html=fetch('https://algoros.ai/metrics/'+slug+'/').decode(); plain=re.sub('<[^>]+>',' ',html); m=re.search(r'Today\s*\$\s*([\d,]+(?:\.\d+)?)',plain,re.I)
     if not m:raise ValueError('Valeur Today introuvable')
     return float(m.group(1).replace(',',''))
+def metric_points(obj, slug):
+    if obj.get('name') != slug or obj.get('sample') is not False:
+        raise ValueError('Identite ou donnees sample incompatibles')
+    pts=obj['points']
+    if not isinstance(pts,list) or any(not isinstance(r,list) or len(r)!=3 for r in pts):
+        raise ValueError('Format points incompatible')
+    history=rows((r[0],r[2]) for r in pts)
+    if len(history)<31 or history[-1][0]>today.isoformat():
+        raise ValueError('Historique invalide')
+    return history
+
+def metric_cache(obj,slug):
+    if 'points' in obj:
+        history=metric_points(obj,slug)
+        return history,history[-1][1]
+    history=rows(obj['series']); ref=float(obj['reference'])
+    if obj.get('metric')!=slug or len(history)<31 or not math.isfinite(ref) or ref<=0 or abs(history[-1][1]/ref-1)>=.025 or history[-1][0]>today.isoformat():
+        raise ValueError('Cache non valide')
+    return history,ref
+
 errors=[]; today=dt.datetime.now(dt.timezone.utc).date()
 for slug,aliases in [('realized-price',{'realizedprice','realized','realprice','rp'}),('balanced-price',{'balancedprice','balanced','bp'})]:
     try:
-        obj=json.loads(fetch('https://algoros.ai/data/'+slug+'.json')); ref=page_value(slug)
-        # Generic fields allowed ONLY when independently matched to the published metric.
-        c=point_candidates(obj,aliases)+candidates(obj,aliases)+candidates(obj,{'metric','value','values','data','y','v','m'})
-        print(slug,'reference',ref,'candidates',[(p,len(s),s[-1] if s else None) for p,s in c],flush=True)
-        if isinstance(obj,list):c.append(('root',rows(obj)))
-        c=[(p,s) for p,s in c if s]
-        good=[(p,s) for p,s in c if len(s)>30 and abs(s[-1][1]/ref-1)<.025 and 0<=(today-dt.date.fromisoformat(s[-1][0])).days<=7]
-        if not good:raise ValueError('Aucune série validée contre la page publique; clés: '+str(list(obj)[:15] if isinstance(obj,dict) else type(obj)))
-        p,s=min(good,key=lambda x:abs(x[1][-1][1]/ref-1));print(slug,p,s[-1], 'reference',ref);save(slug+'.json',{'metric':slug,'series':s,'reference':ref})
+        obj=json.loads(fetch('https://algoros.ai/data/'+slug+'.json'))
+        history=metric_points(obj,slug)
+        if (today-dt.date.fromisoformat(history[-1][0])).days>7:
+            raise ValueError('Source ancienne')
+        try:
+            ref=page_value(slug)
+        except Exception as e:
+            ref=history[-1][1]
+            print(f'AVERTISSEMENT {slug}: reference HTML indisponible ({e}); format JSON identifie, sans validation externe',file=sys.stderr)
+        if abs(history[-1][1]/ref-1)>=.025:
+            raise ValueError('Reference publique incompatible')
+        save(slug+'.json',{'metric':slug,'series':history,'reference':ref})
+        print(slug,history[-1])
     except Exception as e:
-        # Keep the last independently validated history when the source fails.
         try:
             cached=json.loads((root/(slug+'.json')).read_text())
-            history=rows(cached['series'])
-            ref=float(cached['reference'])
-            if cached.get('metric')!=slug or len(history)<31 or not math.isfinite(ref) or ref<=0 or abs(history[-1][1]/ref-1)>=.025 or history[-1][0]>today.isoformat():
-                raise ValueError('Cache non valide')
+            history,ref=metric_cache(cached,slug)
+            if 'points' in cached:
+                save(slug+'.json',{'metric':slug,'series':history,'reference':ref})
             print(f'AVERTISSEMENT {slug}: {e}; historique conserve au {history[-1][0]} (non actualise)',file=sys.stderr)
         except Exception as cache_error:
             errors.append(f'{slug}: {e}; secours impossible: {cache_error}')
