@@ -71,7 +71,17 @@ for slug,aliases in [('realized-price',{'realizedprice','realized','realprice','
         good=[(p,s) for p,s in c if len(s)>30 and abs(s[-1][1]/ref-1)<.025 and 0<=(today-dt.date.fromisoformat(s[-1][0])).days<=7]
         if not good:raise ValueError('Aucune série validée contre la page publique; clés: '+str(list(obj)[:15] if isinstance(obj,dict) else type(obj)))
         p,s=min(good,key=lambda x:abs(x[1][-1][1]/ref-1));print(slug,p,s[-1], 'reference',ref);save(slug+'.json',{'metric':slug,'series':s,'reference':ref})
-    except Exception as e:errors.append(f'{slug}: {e}')
+    except Exception as e:
+        # Keep the last independently validated history when the source fails.
+        try:
+            cached=json.loads((root/(slug+'.json')).read_text())
+            history=rows(cached['series'])
+            ref=float(cached['reference'])
+            if cached.get('metric')!=slug or len(history)<31 or not math.isfinite(ref) or ref<=0 or abs(history[-1][1]/ref-1)>=.025 or history[-1][0]>today.isoformat():
+                raise ValueError('Cache non valide')
+            print(f'AVERTISSEMENT {slug}: {e}; historique conserve au {history[-1][0]} (non actualise)',file=sys.stderr)
+        except Exception as cache_error:
+            errors.append(f'{slug}: {e}; secours impossible: {cache_error}')
 try:
     raw=fetch('https://raw.githubusercontent.com/coinmetrics/data/master/csv/btc.csv').decode('utf-8-sig'); daily={}
     for row in csv.DictReader(io.StringIO(raw)):
