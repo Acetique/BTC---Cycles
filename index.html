@@ -984,7 +984,7 @@ button.cqFullButton,button#tradeFull{background:#16834b!important;border-color:#
 </style>
 <script>(()=>{
 const fold=document.getElementById('tvMultiFold'),host=document.getElementById('tvMultiHost'),opts=document.getElementById('tvStudyOptions'),status=document.getElementById('tvStudyStatus');
-const catalog=[['ribbon','Moving Average Ribbon — SMA 50 / 100 / 200','MARibbon@tv-basicstudies'],['volume','Volume','Volume@tv-basicstudies'],['rsi','RSI','RSI@tv-basicstudies'],['mfi','Money Flow Index (MFI)','MFI@tv-basicstudies'],['macd','MACD','MACD@tv-basicstudies'],['bb','Bandes de Bollinger','BB@tv-basicstudies'],['stochrsi','Stochastique RSI','StochasticRSI@tv-basicstudies'],['ichimoku','Ichimoku','IchimokuCloud@tv-basicstudies']];
+const catalog=[['ribbon','Moving Average Ribbon — SMA 50 / 100 / 200','STD;MA_Ribbon'],['volume','Volume','Volume@tv-basicstudies'],['rsi','RSI','STD;RSI'],['mfi','Money Flow Index (MFI)','STD;Money_Flow_Index'],['macd','MACD','STD;MACD'],['bb','Bandes de Bollinger','STD;Bollinger_Bands'],['stochrsi','Stochastique RSI','STD;Stochastic_RSI'],['ichimoku','Ichimoku','STD;Ichimoku_Cloud']];
 const defaults=['ribbon','volume','rsi','mfi'],key='btcCycles.tvStudies.v2';let selected=defaults.slice(),loaded=false;
 try{const saved=JSON.parse(localStorage.getItem(key));if(Array.isArray(saved))selected=catalog.filter(x=>saved.includes(x[0])).map(x=>x[0]);}catch(e){}
 function draw(){opts.replaceChildren();for(const [id,label] of catalog){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=id;c.checked=selected.includes(id);l.append(c,document.createTextNode(' '+label));opts.append(l);}}
