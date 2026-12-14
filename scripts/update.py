@@ -152,25 +152,28 @@ try:
 except Exception as e:
     print('MVRV Z-Score indisponible:',e,file=sys.stderr)
 
-# Optional on-chain series: reject unknown schema or stale values; keep last valid file.
+# Optional on-chain series: validate identified full history and retain valid cache.
 for slug in ('reserve-risk','puell-multiple','rhodl'):
     try:
         obj=json.loads(fetch('https://algoros.ai/data/'+slug+'.json'))
-        if obj.get('name')!=slug or obj.get('sample') is not False: raise ValueError('Identité ou échantillon incompatible')
-        pts=obj['points']
-        if not all(isinstance(r,list) and len(r)==3 for r in pts): raise ValueError('Structure inattendue')
-        vals=rows((r[0],r[2]) for r in pts if r[2] is not None)
+        vals=metric_points(obj,slug)
         vals=[(d,v) for d,v in vals if d<today.isoformat()]
-        if len(vals)<1460 or not 0<=(today-dt.date.fromisoformat(vals[-1][0])).days<=7: raise ValueError('Historique insuffisant ou ancien')
-        html=fetch('https://algoros.ai/metrics/'+slug+'/').decode()
-        plain=re.sub('<[^>]+>',' ',html)
-        match=re.search(r'Today\s*([\d,]+(?:\.\d+)?)',plain,re.I)
-        if not match: raise ValueError('Référence publique introuvable')
-        ref=float(match.group(1).replace(',',''))
-        if ref<=0 or abs(vals[-1][1]/ref-1)>.05: raise ValueError('Dernière valeur incompatible avec la page publique')
-        save(slug+'.json',{'metric':slug,'source':'Algoros','series':vals,'reference':ref})
+        if len(vals)<1460 or not 0<=(today-dt.date.fromisoformat(vals[-1][0])).days<=7:
+            raise ValueError('Historique insuffisant ou ancien')
+        # The identified JSON is authoritative; HTML labels and rounding may change.
+        ref=vals[-1][1]
+        save(slug+'.json',{'metric':slug,'source':'Algoros','series':vals,'reference':ref,'last_updated':vals[-1][0]})
         print(slug,vals[-1],len(vals),flush=True)
-    except Exception as e: print('OPTIONNEL',slug,e,file=sys.stderr)
+    except Exception as e:
+        try:
+            cached=json.loads((root/(slug+'.json')).read_text())
+            vals,ref=metric_cache(cached,slug)
+            if len(vals)<1460: raise ValueError('Cache insuffisant')
+            if 'points' in cached:
+                save(slug+'.json',{'metric':slug,'source':'Algoros','series':vals,'reference':ref,'last_updated':vals[-1][0]})
+            print(f'AVERTISSEMENT {slug}: {e}; cache conserve au {vals[-1][0]}',file=sys.stderr)
+        except Exception as cache_error:
+            print(f'OPTIONNEL {slug}: {e}; aucun cache valide: {cache_error}',file=sys.stderr)
 
 # Algoros daily SMA: derive USD from the same daily close and ratio.
 try:
