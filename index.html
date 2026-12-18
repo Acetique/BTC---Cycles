@@ -2005,24 +2005,27 @@ for(const [id,draw] of Object.entries(cqHistoricalDraws)){const c=document.getEl
 
 <style>
 /* Unified viewport fitting: no forced 52vh plot, no full-screen page overflow. */
-.chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback){
+.chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback),
+#tradeFold.cqFitViewport:is(:fullscreen,.cqFullFallback){
  display:block!important;position:fixed!important;inset:0!important;box-sizing:border-box!important;
  width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;
  min-width:0!important;min-height:0!important;padding:6px!important;margin:0!important;overflow:hidden!important;overscroll-behavior:none!important;
 }
-.chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback)>summary{
- zoom:var(--cq-full-zoom,1)!important;margin:0 0 4px!important;box-sizing:border-box!important;
+.chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback)>summary,
+#tradeFold.cqFitViewport:is(:fullscreen,.cqFullFallback)>summary{
+ zoom:1!important;margin:0 0 4px!important;box-sizing:border-box!important;
 }
-.chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback)>.chartFoldBody{
- display:block!important;position:relative!important;box-sizing:border-box!important;
- height:auto!important;min-height:0!important;max-height:none!important;width:auto!important;
+.chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback)>.chartFoldBody,
+#tradeFold.cqFitViewport:is(:fullscreen,.cqFullFallback)>.chartFoldBody{
+ display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:2px!important;position:relative!important;box-sizing:border-box!important;
+ height:var(--cq-full-body-height,85dvh)!important;min-height:0!important;max-height:none!important;width:auto!important;
  min-width:0!important;max-width:100%!important;padding:0!important;margin:0!important;
  overflow:visible!important;zoom:var(--cq-full-zoom,1)!important;
 }
 .chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback)>.chartFoldBody>canvas,
 #tradeFold.cqFitViewport:is(:fullscreen,.cqFullFallback) #tradePlot{
  display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;
- height:var(--cq-fit-height,140px)!important;min-height:0!important;max-height:none!important;flex:none!important;overflow:hidden!important;margin:2px 0!important;
+ height:0!important;min-height:0!important;max-height:none!important;flex:1 1 0px!important;overflow:hidden!important;margin:0!important;
 }
 #tradeFold.cqFitViewport:is(:fullscreen,.cqFullFallback) .tradeTechnical,
 #tradeFold.cqFitViewport:is(:fullscreen,.cqFullFallback) .cqRsiWrapper{
@@ -2045,79 +2048,82 @@ for(const [id,draw] of Object.entries(cqHistoricalDraws)){const c=document.getEl
 .chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback) :is(.historyReadout,.legend,.bands) :is(strong,small,span){overflow-wrap:anywhere}
 .chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback) dialog[open]{box-sizing:border-box!important;max-width:calc(100vw - 16px)!important;max-height:calc(100dvh - 16px)!important;overflow:auto!important}
 
+.chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback)>.chartFoldBody>*:not(canvas):not(#tradePlot){flex:0 0 auto!important;min-width:0!important;max-width:100%!important;}
+.chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback)>.chartFoldBody>[hidden]{display:none!important;}
+.chartFold.cqFitViewport:is(:fullscreen,.cqFullFallback)>.chartFoldBody>dialog{position:fixed!important;}
+
 </style>
 <script>
-/* Fit every chart, including every visible technical pane, to the viewport.
-   User-selected heights remain preferences; fullscreen allocations are temporary. */
+/* Fullscreen layout: CSS flex automatically gives the plot all unused height.
+   Only pane allocations are calculated; no measuring and growing a tiny plot. */
 (()=>{
-const full=()=>document.fullscreenElement?.matches('details.chartFold')?document.fullscreenElement:document.querySelector('details.chartFold.cqFullFallback');
-let active=null,observer=null,changes=null,frame=0,last='',fitting=false;
-const px=v=>parseFloat(v)||0,visible=el=>el&&!el.hidden&&el.getClientRects().length>0&&getComputedStyle(el).display!=='none';
-function allocate(total,prefs,mainMin=115,paneMin=72){
- const count=prefs.length,minimum=mainMin+count*paneMin;let available=Math.max(minimum,Math.floor(total));
- if(!count)return {main:available,panes:[]};
- // Honor preferred pane sizes whenever there is room, then give surplus to main.
- const desired=prefs.map(v=>Math.max(paneMin,v)),sum=desired.reduce((a,b)=>a+b,0),maxPanels=Math.max(count*paneMin,available-Math.max(mainMin,Math.floor(available*.42)));
- const extra=Math.max(0,Math.min(sum,maxPanels)-count*paneMin),weight=sum-count*paneMin;
- const panes=desired.map(v=>paneMin+(weight>0?Math.floor(extra*(v-paneMin)/weight):0));
- return {main:available-panes.reduce((a,b)=>a+b,0),panes};
+const current=()=>document.fullscreenElement?.matches('details.chartFold')?document.fullscreenElement:document.querySelector('details.chartFold.cqFullFallback');
+let active=null,ro=null,mo=null,raf=0,last='';
+const px=v=>parseFloat(v)||0,visible=e=>e&&!e.hidden&&e.getClientRects().length&&getComputedStyle(e).display!=='none';
+const parts=d=>({body:d.querySelector(':scope > .chartFoldBody'),summary:d.querySelector(':scope > summary')});
+function heights(budget,prefs){
+ budget=Math.max(0,Math.floor(budget));const n=prefs.length;if(!n)return [];
+ // Main plot gets at least 60% if possible, with readable lower panels.
+ const floor=Math.min(70,Math.max(44,Math.floor((budget-115)/Math.max(1,n))));
+ const cap=Math.max(n*floor,Math.min(Math.floor(budget*.40),Math.max(0,budget-115)));
+ const weights=prefs.map(v=>Math.max(0,v-floor)),sum=weights.reduce((a,b)=>a+b,0),extra=Math.min(sum,Math.max(0,cap-n*floor));
+ return weights.map(w=>floor+(sum?Math.floor(extra*w/sum):0));
 }
-function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;fit()})}
-function parts(d){const b=d.querySelector(':scope > .chartFoldBody'),h=d.querySelector(':scope > summary'),plot=b?.querySelector(':scope > canvas,#tradePlot'),panes=b?[...b.querySelectorAll('.cqAdjustablePane')].filter(visible):[];return {b,h,plot,panes}}
-function signature(d){const {b,h,plot,panes}=parts(d);return [d.clientWidth,d.clientHeight,b?.offsetWidth,b?.offsetHeight,h?.offsetHeight,plot?.offsetHeight,...panes.flatMap(p=>[p.dataset.cqPreferredHeight,p.offsetHeight]),b?.scrollWidth,b?.scrollHeight].join('|')}
-function cleanup(d){if(!d)return;d.classList.remove('cqFitViewport');d.style.removeProperty('--cq-full-zoom');d.style.removeProperty('--cq-fit-height');d.style.removeProperty('--cq-rsi-height');d.style.removeProperty('--trade-body-height');for(const p of d.querySelectorAll('.cqAdjustablePane'))p.style.removeProperty('--cq-panel-height');}
-function setup(d){if(d===active)return;cleanup(active);observer?.disconnect();changes?.disconnect();active=d;last='';if(!d){requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));return}
- d.classList.add('cqFitViewport');const {b,h}=parts(d);observer=new ResizeObserver(schedule);for(const p of [d,b,h])if(p)observer.observe(p);
- changes=new MutationObserver(records=>{if(records.some(r=>r.target===b||r.target===d||r.target.matches?.('.tradeTechnical,.cqRsiWrapper,.cqAdjustablePane,.historyReadout,.legend,.zoomrow,#fusionDashboard,.cqCipherInfo')||r.target.closest?.('.historyReadout,.cqCipherInfo')))schedule()});
- changes.observe(d,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','open','class','data-cq-preferred-height']});
+function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;fit()})}
+function clean(d){if(!d)return;d.classList.remove('cqFitViewport');for(const k of ['--cq-full-zoom','--cq-full-body-height','--cq-fit-height','--trade-body-height'])d.style.removeProperty(k);for(const p of d.querySelectorAll('.cqAdjustablePane'))p.style.removeProperty('--cq-panel-height')}
+function switchTo(d){if(d===active)return;clean(active);ro?.disconnect();mo?.disconnect();active=d;last='';if(!d){requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));return}
+ d.classList.add('cqFitViewport');const {body,summary}=parts(d);ro=new ResizeObserver(schedule);for(const e of [d,body,summary])if(e)ro.observe(e);
+ mo=new MutationObserver(records=>{if(records.some(r=>r.target===body||r.target===d||r.target.matches?.('.tradeTechnical,.cqRsiWrapper,.cqAdjustablePane,.historyReadout,.legend,.zoomrow,#fusionDashboard,.cqCipherInfo,details')||r.target.closest?.('.historyReadout,.cqCipherInfo')))schedule()});
+ mo.observe(d,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','open','class','data-cq-preferred-height']});
 }
 function fit(){
- const d=full();setup(d);if(!d||fitting)return;const {b,h,plot,panes}=parts(d);if(!b||!h||!plot||!d.clientHeight)return;
- if(signature(d)===last)return;fitting=true;
- try{
-  const pref=panes.map(p=>Math.max(65,Number(p.dataset.cqPreferredHeight)||p.offsetHeight||90));
-  const minMain=d.id==='tradeFold'?115:140,minPane=72;
-  const root=d.getBoundingClientRect(),css=getComputedStyle(d),bottom=root.top+d.clientHeight-px(css.paddingBottom)-3,right=root.left+d.clientWidth-px(css.paddingRight)+1;
-  let z=1,main=minMain,heights=panes.map(()=>minPane);
-  const set=(zoom,m,ph)=>{d.style.setProperty('--cq-full-zoom',String(zoom));d.style.setProperty('--cq-fit-height',m+'px');for(let i=0;i<panes.length;i++)panes[i].style.setProperty('--cq-panel-height',ph[i]+'px');};
-  // Measure real layout, including header, legends, readouts, settings rows,
-  // all pane handles and any wrapped text, instead of assuming fixed heights.
-  const extent=()=>{const rect=b.getBoundingClientRect(),head=h.getBoundingClientRect();let end=Math.max(rect.bottom,head.bottom,rect.top+b.scrollHeight*z),edge=Math.max(rect.right,head.right,rect.left+b.scrollWidth*z);for(const c of b.children){if(c.tagName==='DIALOG'||!visible(c))continue;const q=c.getBoundingClientRect();end=Math.max(end,q.bottom);edge=Math.max(edge,q.right)}return {end,edge}};
-  set(z,main,heights);
-  for(let i=0;i<9;i++){
-   const e=extent(),base=Math.max(1,e.end-root.top),avail=Math.max(1,bottom-root.top);
-   const horiz=Math.max(1,e.edge-root.left),width=Math.max(1,right-root.left);
-   if(e.end<=bottom+.25&&e.edge<=right+1)break;
-   // Width correction only for actual overflowing children (normal body width is allowed).
-   const bigWidth=e.edge>right+1?width/horiz:1;
-   z=Math.max(.045,z*Math.min(.97,avail/base,bigWidth)*.985);set(z,main,heights);
-  }
-  // Use every remaining pixel for charts, giving the main chart priority.
-  const e=extent(),spare=Math.max(0,Math.floor((bottom-e.end)/z)-2),total=minMain+minPane*panes.length+spare;
-  const allocation=allocate(total,pref,minMain,minPane);main=allocation.main;heights=allocation.panes;
-  set(z,main,heights);
-  // Recheck after actual rendering; fractional sizes and wrapping can differ.
-  for(let i=0;i<8;i++){const e=extent(),excess=e.end-bottom;if(excess<=.25&&e.edge<=right+1)break;
-   if(excess>0&&main>minMain){main=Math.max(minMain,main-Math.ceil(excess/z)-2)}else{const ratio=Math.min((bottom-root.top)/Math.max(1,e.end-root.top),(right-root.left)/Math.max(1,e.edge-root.left),.985);z=Math.max(.035,z*ratio*.985)}
-   set(z,main,heights);
-  }
-  // Fit CSS uses no scrollbars; all measured content is scaled into the screen.
-  // In extreme viewports, keep a final measured correction as a safety net.
-  const e2=extent();if(e2.end>bottom+.5||e2.edge>right+1){z*=Math.min(1,(bottom-root.top)/Math.max(1,e2.end-root.top),(right-root.left)/Math.max(1,e2.edge-root.left))*.98;set(z,main,heights)}
-  d.scrollTop=0;d.scrollLeft=0;b.scrollTop=0;b.scrollLeft=0;
-  last=signature(d);
-  requestAnimationFrame(()=>{if(full()===d){window.dispatchEvent(new Event('resize'));d.dispatchEvent(new CustomEvent('cqfullscreenfitted'))}});
- }finally{fitting=false}
+ const d=current();switchTo(d);if(!d)return;const {body:b,summary:h}=parts(d);const plot=b?.querySelector(':scope > canvas,:scope > #tradePlot');if(!b||!h||!plot||!d.clientHeight)return;
+ const panes=[...b.querySelectorAll('.cqAdjustablePane')].filter(visible),prefs=panes.map(p=>Math.max(65,Number(p.dataset.cqPreferredHeight)||90));
+ const children=()=>[...b.children].filter(e=>e.tagName!=='DIALOG'&&visible(e)&&!['absolute','fixed'].includes(getComputedStyle(e).position));
+ // Observe layout chrome independently so late-arriving readouts and panels refit.
+ for(const c of children())if(c!==plot)ro?.observe(c);
+ const key=()=>[d.clientWidth,d.clientHeight,h.offsetHeight,b.clientWidth,...children().filter(c=>c!==plot).map(c=>c.offsetHeight),...panes.map(p=>p.dataset.cqPreferredHeight)].join('|');
+ if(key()===last)return;
+ const rr=d.getBoundingClientRect(),cs=getComputedStyle(d);
+ const viewportBottom=Math.min(rr.top+d.clientHeight,rr.bottom)-px(cs.paddingBottom)-1;
+ const physical=Math.max(1,Math.floor(viewportBottom-b.getBoundingClientRect().top));
+ let zoom=1;
+ function setBody(z){d.style.setProperty('--cq-full-zoom',String(z));d.style.setProperty('--cq-full-body-height',Math.max(1,Math.floor(physical/z))+'px')}
+ function setPanes(sizes){panes.forEach((p,i)=>p.style.setProperty('--cq-panel-height',sizes[i]+'px'))}
+ // Actual flow chrome, independent of stale canvas backing-store dimensions.
+ function overhead(){const kids=children(),style=getComputedStyle(b);let fixed=px(style.paddingTop)+px(style.paddingBottom)+px(style.rowGap)*Math.max(0,kids.length-1);for(const c of kids){const st=getComputedStyle(c);fixed+=px(st.marginTop)+px(st.marginBottom);if(c!==plot)fixed+=c.offsetHeight}for(const p of panes)fixed-=p.offsetHeight;return Math.max(0,fixed)}
+ setBody(zoom);setPanes(panes.map(()=>44));
+ // Keep unscaled text and controls on ordinary displays. Shrink only when
+ // even the minimum price plot and all enabled panels cannot fit.
+ const minChart=d.id==='tradeFold'?135:160;
+ for(let i=0;i<6;i++){
+  const fixed=overhead(),needed=fixed+minChart+44*panes.length;
+  const widthRatio=b.scrollWidth>b.clientWidth+3?b.clientWidth/b.scrollWidth:1;
+  if(needed<=b.clientHeight&&widthRatio===1)break;
+  zoom*=Math.min(.985,b.clientHeight/Math.max(1,needed),widthRatio)*.995;
+  setBody(zoom);
+ }
+ let budget=Math.max(0,b.clientHeight-overhead()-2);
+ setPanes(heights(budget,prefs));
+ // The plot is the only flexible child: it automatically fills 100% of
+ // residual space. Correct the rare case where CSS/rounding changed the budget.
+ for(let i=0;i<5;i++){
+  const br=b.getBoundingClientRect(),end=Math.max(br.bottom,...children().map(c=>c.getBoundingClientRect().bottom)),over=end-viewportBottom;
+  if(over<=1&&plot.clientHeight>=Math.min(115,Math.max(1,budget)))break;
+  const fixed=overhead(),minNeeded=fixed+minChart+44*panes.length;
+  if(plot.clientHeight<115||over>1){zoom*=Math.min(.985,b.clientHeight/Math.max(1,minNeeded),physical/Math.max(1,end-br.top))*.995;setBody(zoom);budget=Math.max(0,b.clientHeight-overhead()-2);setPanes(heights(budget,prefs))}
+ }
+ d.scrollTop=0;d.scrollLeft=0;b.scrollTop=0;b.scrollLeft=0;last=key();
+ requestAnimationFrame(()=>{if(current()===d){window.dispatchEvent(new Event('resize'));d.dispatchEvent(new CustomEvent('cqfullscreenfitted'))}});
 }
 document.addEventListener('fullscreenchange',()=>{last='';schedule()});
 document.addEventListener('webkitfullscreenchange',()=>{last='';schedule()});
 window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',()=>{last='';schedule()});
 window.addEventListener('orientationchange',()=>{last='';schedule()});
-document.addEventListener('toggle',()=>{if(full()){last='';schedule()}},true);
+document.addEventListener('toggle',()=>{if(current()){last='';schedule()}},true);
 document.addEventListener('cqfullfitrequest',()=>{last='';schedule()});
-new MutationObserver(()=>{if(full()!==active)schedule()}).observe(document.body,{subtree:true,attributes:true,attributeFilter:['class']});
-document.addEventListener('click',e=>{if(full()||e.target.closest?.('.cqFullButton,#tradeFull'))schedule()});
-if(full())schedule();
+new MutationObserver(()=>{if(current()!==active)schedule()}).observe(document.body,{subtree:true,attributes:true,attributeFilter:['class']});
+document.addEventListener('click',e=>{if(current()||e.target.closest?.('.cqFullButton,#tradeFull'))schedule()});
+if(current())schedule();
 })();
-
 </script>
