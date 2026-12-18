@@ -2152,7 +2152,79 @@ for(let t of Object.keys(units)){let b=document.createElement('button');b.textCo
 })();
 </script><style>
 #tradeDrawTools select,#tradeDrawTools input[type=color],#tradeDrawTools button,#tradeManualSMA{height:30px!important;min-height:30px!important;max-height:30px!important;padding:3px 7px!important;box-sizing:border-box!important}#tradeDrawTools{align-items:center}#tradeManualSMA{width:85px!important;color:#ff648c;border-color:#ff648c}.manualSmaLabel{display:flex;align-items:center;gap:8px;color:#ff648c}.cqFullButton{height:30px!important;min-height:30px!important;padding:3px 10px!important;margin:0 0 8px}.chartFold:fullscreen,.chartFold.cqFullFallback{background:#0b121c!important;padding:12px!important;overflow:auto!important;width:100%!important;height:100%!important;box-sizing:border-box!important}.chartFold.cqFullFallback{position:fixed!important;inset:0!important;z-index:99999!important}.chartFold:is(:fullscreen,.cqFullFallback) .chartFoldBody>canvas,.chartFold:is(:fullscreen,.cqFullFallback) .chartFoldBody canvas:not(#tradePlot canvas):not(#tradeRSI canvas):not(.tradeTechnical canvas):not(.tradeTechnical canvas){height:65vh!important;max-height:none!important}.chartFold:is(:fullscreen,.cqFullFallback) #tradePlot{height:65vh!important}
-</style><script></script><script>(()=>{let fallback=null;const redraw=()=>{requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));setTimeout(()=>window.dispatchEvent(new Event('resize')),150)};function close(){if(fallback){fallback.classList.remove('cqFullFallback');fallback=null;redraw()}}document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});document.addEventListener('fullscreenchange',()=>{document.querySelectorAll('.cqFullButton,#tradeFull').forEach(b=>b.textContent=document.fullscreenElement===b.closest('details')?'Quitter plein écran':'Plein écran');redraw()});for(const d of document.querySelectorAll('details.chartFold')){if(d.id==='tvMultiFold')continue;let b=d.querySelector('#tradeFull');if(!b){b=document.createElement('button');b.className='cqFullButton';b.textContent='Plein écran';const body=d.querySelector('.chartFoldBody');const scale=body.querySelector('select[id^="scale_"],#vpScale');const reset=[...body.querySelectorAll('button')].find(x=>x.textContent.trim()==='Réinitialiser');if(d.id==='relativeFold'&&reset){reset.after(b)}else if(scale){const anchor=scale.closest('label')||scale;anchor.after(b);anchor.parentElement.classList.add('cqFullControlRow')}else if(reset){reset.after(b)}else{body.prepend(b)}}b.addEventListener('click',async(e)=>{e.preventDefault();e.stopPropagation();if(fallback===d){close();b.textContent='Plein écran';return}if(document.fullscreenElement){await document.exitFullscreen();return}try{if(!d.requestFullscreen)throw Error();await d.requestFullscreen()}catch{close();fallback=d;d.classList.add('cqFullFallback');b.textContent='Quitter plein écran';redraw()}})}})();</script></html>
+</style><script></script><script>(()=>{
+const buttons=new Map();let active=null,fallback=null,pending=null;
+const redraw=()=>{requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));setTimeout(()=>window.dispatchEvent(new Event('resize')),150)};
+function updateButtons(){
+ for(const [d,b] of buttons)b.textContent=active===d||document.fullscreenElement===d||fallback===d?'Quitter plein écran':'Plein écran';
+}
+function finish(d){
+ if(!d)return;
+ if(fallback===d){d.classList.remove('cqFullFallback');fallback=null}
+ if(active===d)active=null;
+ if(pending===d)pending=null;
+ d.open=false;updateButtons();redraw();
+}
+function close(d){
+ if(!d)return;
+ if(document.fullscreenElement===d&&document.exitFullscreen){
+  try{Promise.resolve(document.exitFullscreen()).then(()=>{if(document.fullscreenElement!==d)finish(d)},()=>finish(d))}catch{finish(d)}
+ }else finish(d);
+}
+function useFallback(d){
+ if(active!==d||!d.open)return;
+ pending=null;fallback=d;d.classList.add('cqFullFallback');updateButtons();redraw();
+}
+function enter(d){
+ if(active===d||document.fullscreenElement===d||fallback===d){close(d);return}
+ if(pending)return;
+ if(active)close(active);
+ // The native fullscreen request is made directly inside the user's click.
+ for(const other of buttons.keys())if(other!==d)other.open=false;
+ d.open=true;active=d;updateButtons();
+ if(typeof d.requestFullscreen!=='function'){useFallback(d);return}
+ pending=d;
+ try{
+  Promise.resolve(d.requestFullscreen()).then(()=>{
+   if(pending===d)pending=null;
+   if(active!==d){if(document.fullscreenElement===d)document.exitFullscreen?.();return}
+   if(document.fullscreenElement!==d)useFallback(d);else{updateButtons();redraw()}
+  },()=>{if(pending===d)pending=null;useFallback(d)});
+ }catch{pending=null;useFallback(d)}
+}
+document.addEventListener('fullscreenchange',()=>{
+ const d=document.fullscreenElement;
+ if(d&&buttons.has(d)){active=d;d.open=true;if(pending===d)pending=null;updateButtons();redraw()}
+ else if(active&&fallback!==active&&pending!==active)finish(active);
+ else{updateButtons();redraw()}
+});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&fallback&&!e.defaultPrevented&&!fallback.querySelector('dialog[open]')){e.preventDefault();close(fallback)}
+});
+for(const d of document.querySelectorAll('details.chartFold')){
+ if(d.id==='tvMultiFold')continue;
+ let b=d.querySelector('#tradeFull');
+ if(!b){
+  b=document.createElement('button');b.className='cqFullButton';b.textContent='Plein écran';
+  const body=d.querySelector('.chartFoldBody');
+  const scale=body.querySelector('select[id^="scale_"],#vpScale');
+  const reset=[...body.querySelectorAll('button')].find(x=>x.textContent.trim()==='Réinitialiser');
+  if(d.id==='relativeFold'&&reset)reset.after(b);
+  else if(scale){const anchor=scale.closest('label')||scale;anchor.after(b);anchor.parentElement.classList.add('cqFullControlRow')}
+  else if(reset)reset.after(b);else body.prepend(b);
+ }
+ b.type='button';buttons.set(d,b);
+ b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();enter(d)});
+ const summary=d.querySelector(':scope > summary');
+ if(summary){summary.title='Ouvrir le graphique en plein écran';summary.addEventListener('click',e=>{
+  // Preserve the separate drag/reorder handle and other interactive elements.
+  if(e.target.closest('button,a,input,select,textarea,[role="button"]'))return;
+  e.preventDefault();enter(d);
+ })}
+ d.addEventListener('toggle',()=>{if(!d.open&&(active===d||fallback===d||document.fullscreenElement===d))close(d)});
+}
+})();
+</script></html>
 <style>#tradeScale,#tradeReset{height:30px!important;min-height:30px!important;max-height:30px!important;padding:3px 7px!important;box-sizing:border-box!important}#tradeScale{color:#e7eef7}#tradeFold .zoomrow{align-items:center}#tradeFold .zoomrow label{display:flex;align-items:center;gap:5px;margin:0}#tradeOptions{align-items:center}#tradeManualSMA{flex:0 0 54px}</style><style>
 /* V21.4 — section complète dans le viewport */
 .chartFold:is(:fullscreen,.cqFullFallback){overflow:hidden!important;padding:8px!important;margin:0!important;max-width:none!important;max-height:none!important;overscroll-behavior:contain}
