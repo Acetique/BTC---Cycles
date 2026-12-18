@@ -1282,58 +1282,61 @@ function cqCursorSeriesValue(p,hit){
  const line=list[0];if(!line)return null;const y=Math.max(1,(p.host.clientHeight-p.ch.timeScale().height())/2),v=line.coordinateToPrice(y);return Number.isFinite(v)?{series:line,price:v}:null;
 }
 function cqClearCursor(){
- cqCursorTime=null;cqCursorSource=null;cqCursorLabelKey='';cqCursorPrimitiveDrawn=false;
+ cqCursorTime=null;cqCursorSource=null;cqCursorViewportX=null;cqCursorLabelKey='';cqCursorPrimitiveDrawn=false;
  const was=cqCursorSync;cqCursorSync=true;try{for(const p of cqCursorPanes){p.cursorBroadcastKey='';p.line.style.display='none';if(p.tags)p.tags.hidden=true;try{p.ch.clearCrosshairPosition?.()}catch{}if(p.cursorFollower){p.cursorFollower=false;p.ch.applyOptions({crosshair:{horzLine:{visible:true,labelVisible:true}}})}}}finally{cqCursorSync=was}
  cqCursorPrimitiveUpdate?.();
 }
+let cqCursorViewportX=null;
 function cqCursorAtPointer(p,e){
- if(!chart||!shown.length||!p.host.clientWidth||cqCursorSync)return;
+ if(!chart||!p.host.clientWidth||cqCursorSync)return;
  const rect=p.host.getBoundingClientRect(),sx=rect.width/p.host.clientWidth||1,sy=rect.height/p.host.clientHeight||1,ts=p.ch.timeScale(),x=(e.clientX-rect.left)/sx,y=(e.clientY-rect.top)/sy;
- if(x<0||x>=ts.width()||y<0||y>=p.host.clientHeight-ts.height())return;
- const hit=cqCursorRow(ts.coordinateToTime(x),ts.coordinateToLogical(x));if(!hit){if(cqCursorSource===p)cqClearCursor();return}
- cqCursorSource=p;cqCursorTime=hit.row.time;cqScheduleCursor();
+ const area=ts.width()||p.host.clientWidth,axis=Number(ts.height?.())||0;
+ if(x<0||x>=area||y<0||y>=p.host.clientHeight-axis){if(cqCursorSource)cqClearCursor();return}
+ cqCursorSource=p;cqCursorViewportX=e.clientX;
+ let hit=null;try{hit=cqCursorRow(ts.coordinateToTime(x),ts.coordinateToLogical(x))}catch{}
+ // All visible panels receive the vertical line even if their series are empty.
+ cqCursorTime=hit?.row.time??null;cqPaintCursor();
 }
 function cqScheduleCursor(){if(!cqCursorFrame)cqCursorFrame=requestAnimationFrame(()=>{cqCursorFrame=0;cqPaintCursor()})}
+function cqPointerCapture(e){
+ if(!fold.open||!chart)return;
+ const p=cqCursorPanes.find(q=>{const r=q.host.getBoundingClientRect();return q.host.clientWidth&&q.host.clientHeight&&r.width&&r.height&&e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom});
+ if(p)cqCursorAtPointer(p,e);else if(cqCursorSource)cqClearCursor();
+}
+document.addEventListener('pointermove',cqPointerCapture,{capture:true,passive:true});
+document.addEventListener('mousemove',cqPointerCapture,{capture:true,passive:true});
+document.addEventListener('pointercancel',()=>cqClearCursor(),true);
+document.addEventListener('pointerout',e=>{if(!e.relatedTarget&&cqCursorSource)cqClearCursor()},true);
 window.addEventListener('scroll',cqScheduleCursor,{capture:true,passive:true});window.addEventListener('resize',cqScheduleCursor,{passive:true});document.addEventListener('fullscreenchange',cqScheduleCursor);
-// The lower cursor is a visual layer independent of native series and their data.
 function cqPaintCursor(){
- if(cqCursorSync||!chart||tradeRendering)return;
- const hit=cqCursorRow(cqCursorTime,NaN),main=cqCursorPanes.find(p=>p.ch===chart);
- const hide=()=>{for(const p of cqCursorPanes){p.line.style.display='none';if(p.tags)p.tags.hidden=true}};
- if(!hit||!main){hide();return}
- const ts=chart.timeScale();let x=ts.timeToCoordinate(hit.row.time);if(!Number.isFinite(x))x=ts.logicalToCoordinate(hit.i);
- if(!Number.isFinite(x)||x<0||x>=ts.width()){hide();return}
- const rect=main.host.getBoundingClientRect(),globalX=rect.left+x*(rect.width/main.host.clientWidth||1);
- const labelKey=[hit.row.time,hit.row.close,x,main.host.clientWidth,main.host.clientHeight].join('|');if(labelKey!==cqCursorLabelKey)cqCursorPrimitiveDrawn=false;
- // Draw all the lower segments first, with one viewport X and no series lookup.
- // The layer is inside the fullscreen element but outside the canvases and their clipping.
+ if(cqCursorSync||!chart||!cqCursorSource)return;
+ const main=cqCursorPanes.find(p=>p.ch===chart);if(!main)return;
+ const hit=cqCursorRow(cqCursorTime,NaN),ts=chart.timeScale(),rect=main.host.getBoundingClientRect(),scale=rect.width/main.host.clientWidth||1;
+ let x=null;try{if(hit)x=ts.timeToCoordinate(hit.row.time)}catch{}
+ if(!Number.isFinite(x)&&hit)try{x=ts.logicalToCoordinate(hit.i)}catch{}
+ const globalX=Number.isFinite(x)?rect.left+x*scale:cqCursorViewportX;
+ if(!Number.isFinite(globalX))return;
+ // Each segment uses the same physical X; a CSS zoom or a custom panel height cannot shift it.
  for(const p of cqCursorPanes){
-  const pr=p.host.getBoundingClientRect();
-  if(!p.host.getClientRects().length||!p.host.clientWidth||!p.host.clientHeight||!pr.width||!pr.height){p.line.style.display='none';continue}
-  const dy=pr.height/p.host.clientHeight||1,axisH=Number(p.ch.timeScale().height?.())||0;
-  const top=Math.max(0,pr.top),bottom=Math.min(window.innerHeight,pr.bottom-axisH*dy);
-  if(globalX<pr.left||globalX>=pr.right||bottom<=top){p.line.style.display='none';continue}
-  if(p===main&&cqCursorSource===main){p.line.style.display='none'}else{
-   p.line.style.left=Math.round(globalX)+'px';p.line.style.top=top+'px';p.line.style.height=(bottom-top)+'px';p.line.style.display='block';
-  }
+  const pr=p.host.getBoundingClientRect(),pw=p.host.clientWidth,ph=p.host.clientHeight;
+  if(!pw||!ph||!pr.width||!pr.height||globalX<pr.left||globalX>=pr.right){p.line.style.display='none';continue}
+  const local=(globalX-pr.left)/(pr.width/pw||1),axis=Number(p.ch.timeScale().height?.())||0,h=Math.max(0,ph-axis);
+  if(h<=0){p.line.style.display='none';continue}
+  // Overlay within the actual chart host, above canvas/markers and inside its paint boundary.
+  p.line.style.left=local+'px';p.line.style.height=h+'px';p.line.style.display='block';
  }
+ if(!hit){if(main.tags)main.tags.hidden=true;cqCursorPrimitiveUpdate?.();return}
+ const labelKey=[hit.row.time,hit.row.close,globalX,main.host.clientWidth,main.host.clientHeight].join('|');
+ if(labelKey!==cqCursorLabelKey)cqCursorPrimitiveDrawn=false;
  cqCursorSync=true;try{
-  for(const p of cqCursorPanes){
-   if(!p.host.getClientRects().length||!p.host.clientWidth)continue;
-   const follower=p!==cqCursorSource;
-   // Native horizontal cursor stays only on the chart being manipulated.
+  for(const p of cqCursorPanes){if(!p.host.clientWidth||!p.host.clientHeight)continue;const follower=p!==cqCursorSource;
    if(p.cursorFollower!==follower){p.cursorFollower=follower;try{p.ch.applyOptions({crosshair:{horzLine:{visible:!follower,labelVisible:!follower}}})}catch{}}
-   // No setCrosshairPosition on lower panels: their vertical cursor is guaranteed by the visual layer.
-   if(p===main&&follower){
-    const key=[hit.row.time,p.host.clientWidth,p.host.clientHeight,ts.getVisibleLogicalRange()?.from,ts.getVisibleLogicalRange()?.to].join('|');
-    if(p.cursorBroadcastKey!==key){try{p.ch.setCrosshairPosition?.(hit.row.close,hit.row.time,candle);p.cursorBroadcastKey=key}catch{}}
-   }else p.cursorBroadcastKey='';
-   if(p.tags){const show=p===main&&Number.isFinite(hit.row.close)&&(!cqCursorPrimitiveDrawn||cqCursorPrimitiveFailed);p.tags.hidden=!show;if(show){const t=cqCursorText(hit.row);if(p.tags.textContent!==t){const badge=document.createElement('span');badge.textContent=t;badge.style.background='#f5ad35';p.tags.replaceChildren(badge)}p.tags.style.left=Math.max(0,Math.min(ts.width()-(p.tags.offsetWidth||125)-3,x+8))+'px'}}
+   if(p.tags){const show=p===main&&Number.isFinite(hit.row.close)&&(!cqCursorPrimitiveDrawn||cqCursorPrimitiveFailed);p.tags.hidden=!show;if(show){const t=cqCursorText(hit.row);if(p.tags.textContent!==t){const badge=document.createElement('span');badge.textContent=t;badge.style.background='#f5ad35';p.tags.replaceChildren(badge)}p.tags.style.left=Math.max(0,Math.min(ts.width()-(p.tags.offsetWidth||125)-3,(globalX-rect.left)/scale+8))+'px'}}
   }
  }finally{cqCursorSync=false}
  if(labelKey!==cqCursorLabelKey){cqCursorLabelKey=labelKey;cqCursorPrimitiveUpdate?.()}
 }
-function cqRegisterCursor(ch,host){if(cqCursorPanes.some(p=>p.ch===ch))return;if(getComputedStyle(host).position==='static')host.style.position='relative';const line=document.createElement('span');line.className='cqSharedVerticalCursor';line.setAttribute('aria-hidden','true');line.style.cssText='position:fixed;top:0;left:0;width:2px;max-width:2px;height:0;background:repeating-linear-gradient(to bottom,#bfd6e8 0px,#bfd6e8 4px,transparent 4px,transparent 7px);pointer-events:none;z-index:10000;display:none;margin:0;padding:0;border:0';fold.append(line);const tags=document.createElement('div');tags.className='cqTradeCursorTags';tags.hidden=true;host.append(tags);const p={ch,host,line,tags};cqCursorPanes.push(p);ch.applyOptions({rightPriceScale:{minimumWidth:112},crosshair:{mode:0,vertLine:{visible:ch===chart,color:'#a9c6db',width:1,style:2,labelVisible:false,labelBackgroundColor:'#52677d'},horzLine:{visible:true,labelVisible:true,labelBackgroundColor:ch===chart?'#b77918':'#52677d'}}});if(ch===chart)cqInstallCursorPrimitive();ch.subscribeCrosshairMove(e=>{if(cqCursorSync||tradeRendering||p.cursorFollower&&cqCursorSource!==p)return;if(e.time!==undefined&&e.time!==null||Number.isFinite(e.logical)){const row=cqCursorRow(e.time,e.logical);if(row){cqCursorSource=p;cqCursorTime=row.row.time;cqScheduleCursor()}}});host.addEventListener('pointermove',e=>cqCursorAtPointer(p,e),{capture:true,passive:true});host.addEventListener('mousemove',e=>cqCursorAtPointer(p,e),{capture:true,passive:true});host.addEventListener('pointerleave',()=>{if(cqCursorSource===p)cqClearCursor()});host.addEventListener('pointercancel',()=>{if(cqCursorSource===p)cqClearCursor()});ch.timeScale().subscribeVisibleLogicalRangeChange(r=>{cqScheduleAlign();cqQueueRange(ch,r)});for(const ev of ['pointerdown','wheel','touchstart'])host.addEventListener(ev,()=>cqRangeIntent(ch),{capture:true,passive:true});host.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')cqRangeIntent(ch)},{capture:true,passive:true});if(ch!==chart){ch.priceScale('right').applyOptions({autoScale:true,scaleMargins:{top:.055,bottom:.055}});host.addEventListener('wheel',tradeMarkView,{capture:true,passive:true});host.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')tradeMarkView(e)},{capture:true,passive:true});host.addEventListener('dblclick',()=>{if(p.autoHold){p.autoHold=null;for(const line of p.series||[])line.applyOptions({autoscaleInfoProvider:original=>original()});ch.priceScale('right').applyOptions({autoScale:true,scaleMargins:{top:.055,bottom:.055}})}})}new ResizeObserver(cqScheduleAlign).observe(host);cqScheduleAlign();}
+function cqRegisterCursor(ch,host){if(cqCursorPanes.some(p=>p.ch===ch))return;if(getComputedStyle(host).position==='static')host.style.position='relative';const line=document.createElement('span');line.className='cqSharedVerticalCursor';line.setAttribute('aria-hidden','true');line.style.cssText='position:absolute;top:0;left:0;width:2px;max-width:2px;height:0;background:repeating-linear-gradient(to bottom,#bfd6e8 0px,#bfd6e8 4px,transparent 4px,transparent 7px);pointer-events:none;z-index:2147483646;display:none;margin:0;padding:0;border:0';host.append(line);const tags=document.createElement('div');tags.className='cqTradeCursorTags';tags.hidden=true;host.append(tags);const p={ch,host,line,tags};cqCursorPanes.push(p);ch.applyOptions({rightPriceScale:{minimumWidth:112},crosshair:{mode:0,vertLine:{visible:false,color:'#a9c6db',width:1,style:2,labelVisible:false,labelBackgroundColor:'#52677d'},horzLine:{visible:true,labelVisible:true,labelBackgroundColor:ch===chart?'#b77918':'#52677d'}}});if(ch===chart)cqInstallCursorPrimitive();ch.timeScale().subscribeVisibleLogicalRangeChange(r=>{cqScheduleAlign();cqQueueRange(ch,r)});for(const ev of ['pointerdown','wheel','touchstart'])host.addEventListener(ev,()=>cqRangeIntent(ch),{capture:true,passive:true});host.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')cqRangeIntent(ch)},{capture:true,passive:true});if(ch!==chart){ch.priceScale('right').applyOptions({autoScale:true,scaleMargins:{top:.055,bottom:.055}});host.addEventListener('wheel',tradeMarkView,{capture:true,passive:true});host.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')tradeMarkView(e)},{capture:true,passive:true});host.addEventListener('dblclick',()=>{if(p.autoHold){p.autoHold=null;for(const line of p.series||[])line.applyOptions({autoscaleInfoProvider:original=>original()});ch.priceScale('right').applyOptions({autoScale:true,scaleMargins:{top:.055,bottom:.055}})}})}new ResizeObserver(cqScheduleAlign).observe(host);cqScheduleAlign();}
 
 const cqLineStyles=['Continue','Pointillée','Tirets'];
 function cqLineStyleCode(value){if(typeof value==='number')return value>=0&&value<=2&&Number.isInteger(value)?value:0;const i=cqLineStyles.indexOf(value);return i<0?0:i}
@@ -1402,7 +1405,7 @@ function customizePanel(name,host,ch,series,labels,header){
  // Legacy inline dimensions must not override the mode-specific CSS.
  for(const prop of ['height','min-height','max-height','flex'])host.style.removeProperty(prop);
  if(mode==='reset'){delete pref.fullHeight;delete host.dataset.cqFullHeight;host.style.removeProperty('--cq-panel-height');}
- else if(mode==='auto'){pref.fullHeight=value;host.dataset.cqFullHeight=String(value);if(full)fold.dataset.cqResizePriority=name;}
+ else if(mode==='auto'){for(const p of cqCursorPanes)delete p.host.dataset.cqCollapseHold;pref.fullHeight=value;host.dataset.cqFullHeight=String(value);if(full)fold.dataset.cqResizePriority=name;}
  else if(Number.isFinite(pref.fullHeight))host.dataset.cqFullHeight=String(pref.fullHeight);
  if(!full)host.style.removeProperty('--cq-panel-height');
  if(host.clientWidth>0&&host.clientHeight>0){ch.applyOptions({autoSize:false});ch.resize(host.clientWidth,host.clientHeight);}
@@ -1416,13 +1419,22 @@ function customizePanel(name,host,ch,series,labels,header){
  const inputTab=tab('Paramètres',inputs),styleTab=tab('Style',style),visTab=tab('Visibilité',visibility);content.append(inputs,style,visibility);
  const hint=document.createElement('p');hint.textContent='Les paramètres de calcul disponibles sont propres à chaque indicateur.';inputs.append(hint);
  const hl=document.createElement('label');hl.textContent='Hauteur du panneau (px)';const hi=document.createElement('input');hi.type='number';hi.min=48;hi.max=900;hi.value=pref.height;hi.onchange=()=>{height(Number(hi.value)||defaultHeight);hi.value=cqFullMode()?pref.fullHeight:pref.height;savePanelPrefs()};hl.append(hi);visibility.append(hl);
- const footer=document.createElement('div');footer.className='cqDialogFooter';const note=document.createElement('span');note.textContent='Modifications enregistrées automatiquement';const reset=document.createElement('button');reset.type='button';reset.textContent='Valeurs par défaut';reset.onclick=()=>{height(defaultHeight,'reset');cqResetPanelScale(cursorPane);hi.value=pref.height;for(const restore of resetStyles)restore();extraPanels[name]?.resetInputs?.();savePanelPrefs();if(chart)render()};const ok=document.createElement('button');ok.type='button';ok.textContent='OK';ok.onclick=()=>dlg.close();footer.append(note,reset,ok);dlg.append(title,tabs,content,footer);fold.append(dlg);
+ const footer=document.createElement('div');footer.className='cqDialogFooter';const note=document.createElement('span');note.textContent='Modifications enregistrées automatiquement';const reset=document.createElement('button');reset.type='button';reset.textContent='Valeurs par défaut';reset.onclick=()=>{if(pref.collapsed)setCollapsed(false);height(defaultHeight,'reset');cqResetPanelScale(cursorPane);hi.value=pref.height;for(const restore of resetStyles)restore();extraPanels[name]?.resetInputs?.();savePanelPrefs();if(chart)render()};const ok=document.createElement('button');ok.type='button';ok.textContent='OK';ok.onclick=()=>dlg.close();footer.append(note,reset,ok);dlg.append(title,tabs,content,footer);fold.append(dlg);
  const gear=document.createElement('button');gear.type='button';gear.className='cqIndicatorGear';gear.textContent='⚙';gear.title='Paramètres '+name;gear.setAttribute('aria-label',gear.title);gear.onclick=()=>{hi.value=cqFullMode()?host.offsetHeight:pref.height;(name==='Cipher'||cqExtraNames.includes(name)?inputTab:styleTab).click();if(!dlg.open)dlg.showModal()};header.append(gear);cqInstallPaneOrder(name,host,header);cqInstallPaneZoom(cursorPane,header);if(extraPanels[name])extraPanels[name].openSettings=()=>gear.click();styleTab.click();
  if(name!=='Cipher'&&!cqExtraNames.includes(name)){inputTab.hidden=true;}else{hint.remove();extraPanels[name].settingsHost=inputs;}
 
  series.forEach((line,i)=>{const o=line.options(),original={color:o.color,width:o.lineWidth||2,lineStyle:cqLineStyleCode(o.lineStyle)},st=pref.styles[i]||(pref.styles[i]={...original});const lab=document.createElement('label');lab.textContent=labels[i]||name;const col=document.createElement('input');col.type='color';col.value=/^#[0-9a-f]{6}$/i.test(st.color)?st.color:'#64748b';col.title='Couleur '+lab.textContent;lab.append(col);let w=null,ls=null;if(o.lineWidth!==undefined&&!(cqExtraNames.includes(name)&&i===2)){w=document.createElement('select');for(let n=1;n<=4;n++)w.add(new Option(n+' px',n));w.value=st.width;lab.append(w);ls=cqLineStyleSelect(st.lineStyle??original.lineStyle);lab.append(ls)}function apply(){st.color=col.value;const opts={color:st.color};if(w){st.width=Number(w.value);opts.lineWidth=st.width}if(ls){st.lineStyle=cqLineStyleCode(ls.value);opts.lineStyle=st.lineStyle}line.applyOptions(opts);savePanelPrefs();if(cqExtraNames.includes(name)&&extraPanels[name]?.extraView){cqNativeData(extraPanels[name]);extraPanels[name].invalidateExtra?.()}}col.oninput=apply;if(w)w.onchange=apply;if(ls)ls.onchange=apply;resetStyles.push(()=>{col.value=/^#[0-9a-f]{6}$/i.test(original.color)?original.color:'#64748b';if(w)w.value=original.width;if(ls)ls.value=cqLineStyles[original.lineStyle];apply()});apply();tools.append(lab)});
  const grip=document.createElement('div');grip.className='cqPaneGrip';grip.title='Glisser vers le haut ou le bas pour redimensionner';grip.textContent='↕  ━━━━━  ↕';grip.tabIndex=0;grip.setAttribute('role','separator');grip.setAttribute('aria-orientation','horizontal');grip.setAttribute('aria-label','Hauteur '+name);host.after(grip);let start=null;grip.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();start=[e.clientY,host.offsetHeight,e.pointerId];grip.setPointerCapture(e.pointerId);grip.classList.add('dragging')});grip.addEventListener('pointermove',e=>{if(start&&e.pointerId===start[2]){e.preventDefault();height(start[1]+(e.clientY-start[0])/(host.getBoundingClientRect().height/host.offsetHeight||1))}});for(const event of ['pointerup','pointercancel','lostpointercapture'])grip.addEventListener(event,()=>{start=null;grip.classList.remove('dragging');savePanelPrefs()});grip.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();height(host.offsetHeight+(e.key==='ArrowDown'?20:-20));savePanelPrefs()}});grip.addEventListener('dblclick',()=>{height(defaultHeight,'reset');hi.value=pref.height;savePanelPrefs()});
 
+ const wrapper=host.parentElement,collapse=document.createElement('button');collapse.type='button';collapse.className='cqPaneCollapse';header.insertBefore(collapse,header.firstChild);
+ function setCollapsed(value,save=true){
+  if(save&&cqFullMode()){for(const p of cqCursorPanes){if(p.ch===chart)continue;if(value&&p.host!==host&&p.host.clientHeight>0)p.host.dataset.cqCollapseHold=String(p.host.clientHeight);else delete p.host.dataset.cqCollapseHold;}}
+  pref.collapsed=!!value;wrapper.classList.toggle('cqPaneCollapsed',pref.collapsed);
+  collapse.textContent=pref.collapsed?'▸':'▾';collapse.setAttribute('aria-expanded',String(!pref.collapsed));collapse.title=(pref.collapsed?'Déplier ':'Réduire ')+name;collapse.setAttribute('aria-label',collapse.title);
+  if(save)savePanelPrefs();
+  if(save){cqClearCursor();requestAnimationFrame(()=>{if(!pref.collapsed&&host.clientWidth&&host.clientHeight){ch.resize(host.clientWidth,host.clientHeight);extraPanels[name]?.invalidateExtra?.()}cqSyncTimeAxes();cqApplyRange(cqLastGoodRange||chart?.timeScale().getVisibleLogicalRange());cqScheduleAlign();fold.dispatchEvent(new CustomEvent('cqfullfitrequest',{bubbles:true}))})}
+ }
+ collapse.onclick=e=>{e.stopPropagation();setCollapsed(!pref.collapsed)};setCollapsed(pref.collapsed===true,false);
  ch.applyOptions({handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,axisPressedMouseMove:true,axisDoubleClickReset:true}});
  host.addEventListener('wheel',e=>{e.preventDefault()},{passive:false});
 }
@@ -2169,7 +2181,7 @@ button.cqFullButton,button#tradeFull{background:#16834b!important;border-color:#
 .cqHistoricalDialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 .cqHistoricalDialog footer button{min-height:32px;padding:6px 12px}
 @media(max-width:430px){.cqHistoricalDialog .cqStyleRow{grid-template-columns:minmax(70px,1fr) 34px 55px 90px;gap:4px;font-size:11px}.cqHistoricalDialog input[type=color]{width:32px}.cqHistoricalDialog select{font-size:12px}}
-.cqSharedVerticalCursor{position:fixed!important;pointer-events:none!important;max-width:2px!important;min-width:0!important;flex:none!important;box-sizing:border-box!important;z-index:10000!important}
+.cqSharedVerticalCursor{position:absolute!important;top:0!important;pointer-events:none!important;width:2px!important;max-width:2px!important;min-width:0!important;flex:none!important;box-sizing:border-box!important;z-index:2147483646!important;background:repeating-linear-gradient(to bottom,#bfd6e8 0px,#bfd6e8 4px,transparent 4px,transparent 7px)!important}
 .cqTradeCursorTags{position:absolute;top:5px;z-index:42;display:flex;flex-direction:column;align-items:flex-start;gap:2px;pointer-events:none;max-height:78%;max-width:220px;overflow:hidden}
 .cqTradeCursorTags[hidden]{display:none!important}.cqTradeCursorTags span{font:bold 11px system-ui;color:#101827;border-radius:2px;padding:2px 5px;white-space:nowrap}
 #customRiskFold .customSettings{gap:4px!important;margin:2px 0!important}#customRiskFold .customSettings label{font-size:12px!important;gap:4px!important}
@@ -2301,7 +2313,7 @@ function heights(budget,prefs,manual=[],priority=-1){
  return sizes;
 }
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;fit()})}
-function clean(d){if(!d)return;d.classList.remove('cqFitViewport');for(const k of ['--cq-full-zoom','--cq-full-body-height','--cq-fit-height','--trade-body-height'])d.style.removeProperty(k);for(const p of d.querySelectorAll('.cqAdjustablePane'))p.style.removeProperty('--cq-panel-height');d.dispatchEvent(new CustomEvent('cqfullscreenrestored'));}
+function clean(d){if(!d)return;d.classList.remove('cqFitViewport');for(const k of ['--cq-full-zoom','--cq-full-body-height','--cq-fit-height','--trade-body-height'])d.style.removeProperty(k);for(const p of d.querySelectorAll('.cqAdjustablePane')){p.style.removeProperty('--cq-panel-height');delete p.dataset.cqCollapseHold;}d.dispatchEvent(new CustomEvent('cqfullscreenrestored'));}
 function switchTo(d){if(d===active)return;clean(active);ro?.disconnect();mo?.disconnect();active=d;last='';if(!d){requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));return}
  d.classList.add('cqFitViewport');const {body,summary}=parts(d);ro=new ResizeObserver(schedule);for(const e of [d,body,summary])if(e)ro.observe(e);
  mo=new MutationObserver(records=>{if(records.some(r=>r.target===body||r.target===d||r.target.matches?.('.tradeTechnical,.cqRsiWrapper,.cqAdjustablePane,.historyReadout,.legend,.zoomrow,#fusionDashboard,.cqCipherInfo,details')||r.target.closest?.('.historyReadout,.cqCipherInfo')))schedule()});
@@ -2309,11 +2321,11 @@ function switchTo(d){if(d===active)return;clean(active);ro?.disconnect();mo?.dis
 }
 function fit(){
  const d=current();switchTo(d);if(!d)return;const {body:b,summary:h}=parts(d);const plot=b?.querySelector(':scope > canvas,:scope > #tradePlot');if(!b||!h||!plot||!d.clientHeight)return;
- const panes=[...b.querySelectorAll('.cqAdjustablePane')].filter(visible),prefs=panes.map(p=>Math.max(48,Number(p.dataset.cqPreferredHeight)||90)),manual=panes.map(p=>p.dataset.cqFullHeight===undefined?NaN:Number(p.dataset.cqFullHeight)),priority=panes.findIndex(p=>p.parentElement.dataset.cqPaneName===d.dataset.cqResizePriority);
+ const panes=[...b.querySelectorAll('.cqAdjustablePane')].filter(visible),prefs=panes.map(p=>Math.max(48,Number(p.dataset.cqPreferredHeight)||90)),manual=panes.map(p=>p.dataset.cqCollapseHold!==undefined?Number(p.dataset.cqCollapseHold):p.dataset.cqFullHeight===undefined?NaN:Number(p.dataset.cqFullHeight)),priority=panes.findIndex(p=>p.parentElement.dataset.cqPaneName===d.dataset.cqResizePriority);
  const children=()=>[...b.children].filter(e=>e.tagName!=='DIALOG'&&visible(e)&&!['absolute','fixed'].includes(getComputedStyle(e).position));
  // Observe layout chrome independently so late-arriving readouts and panels refit.
  for(const c of children())if(c!==plot)ro?.observe(c);
- const key=()=>[d.clientWidth,d.clientHeight,h.offsetHeight,b.clientWidth,...children().filter(c=>c!==plot).map(c=>c.offsetHeight),...panes.flatMap(p=>[p.dataset.cqPreferredHeight,p.dataset.cqFullHeight]),d.dataset.cqResizePriority].join('|');
+ const key=()=>[d.clientWidth,d.clientHeight,h.offsetHeight,b.clientWidth,...children().filter(c=>c!==plot).map(c=>c.offsetHeight),...panes.flatMap(p=>[p.dataset.cqPreferredHeight,p.dataset.cqFullHeight,p.dataset.cqCollapseHold]),d.dataset.cqResizePriority].join('|');
  if(key()===last)return;
  const rr=d.getBoundingClientRect(),cs=getComputedStyle(d);
  const viewportBottom=Math.min(rr.top+d.clientHeight,rr.bottom)-px(cs.paddingBottom)-1;
@@ -2398,4 +2410,11 @@ if(current())schedule();
 #tradeFold .cqTradeCursorTags{position:absolute!important;top:5px!important;z-index:41!important;pointer-events:none!important;max-width:none!important;max-height:none!important;white-space:nowrap!important;overflow:visible!important}
 #tradeFold .cqTradeCursorTags span{display:block!important;background:#f5ad35!important;color:#101827!important;padding:4px 7px!important;border-radius:4px!important;font:bold 12px system-ui!important;line-height:1.2!important;box-shadow:0 1px 5px #0008}
 #tradeFold .cqTradeCursorTags[hidden]{display:none!important}
+</style>
+
+<style>
+#tradeFold .cqPaneCollapsed{min-height:0!important;height:auto!important;max-height:none!important;flex:0 0 auto!important;margin:2px 0!important;overflow:visible!important}
+#tradeFold .cqPaneCollapsed > .cqAdjustablePane,#tradeFold .cqPaneCollapsed > .cqPaneGrip,#tradeFold .cqPaneCollapsed > .cqCipherInfo,#tradeFold .cqPaneCollapsed .cqPaneZoomControls{display:none!important}
+#tradeFold .cqPaneCollapse{font-size:13px!important;min-width:24px;line-height:1!important;padding:3px 5px!important;margin-right:3px;cursor:pointer;color:#a9c6db;background:#1c3040;border:1px solid #385369;border-radius:5px;vertical-align:middle}
+#tradeFold .cqPaneCollapsed .cqPaneCollapse{color:#73d6e4;border-color:#4f8b9a}
 </style>
