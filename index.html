@@ -1947,7 +1947,7 @@ function cqExtraChoices(k){return k==='tablePosition'?['Top Right','Top Left','B
 function cqExtraCfg(n){let f=cqExtraDefaults(n),s={};try{s=JSON.parse(localStorage.getItem('cqNewPine_'+n)||'{}')||{}}catch{}for(const [,fields] of cqExtraSchema(n))for(const [k,v,,lo=1,hi=5000,step=1] of fields){const x=s[k];if(typeof v==='boolean'&&typeof x==='boolean')f[k]=x;else if(typeof v==='number'&&Number.isFinite(x))f[k]=Math.max(lo,Math.min(hi,step===1?Math.round(x):x));else if(typeof v==='string'&&cqExtraChoices(k).includes(x))f[k]=x}return f}
 function cqExtraWave(a,src,ch,avg,ma){const v=src==='hlcc4'?a.map(q=>(q.high+q.low+2*q.close)/4):cipherSource(a,src),e=fusionEma(v,ch),d=fusionEma(v.map((x,i)=>Math.abs(x-e[i])),ch),w=fusionEma(v.map((x,i)=>d[i]>0?(x-e[i])/(.015*d[i]):0),avg);return [w,fusionSma(w,ma)]}
 const cqExtraClip=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-const cqExtraNorm=v=>50+50*Math.tanh(cqExtraClip(v/65,-20,20));
+const cqExtraNorm=v=>{const e=Math.exp(2*cqExtraClip(v/65,-20,20));return 50+50*((e-1)/(e+1))};
 function cqExtraPivot(v,i,left,right,high){if(i<left||i+right>=v.length||!Number.isFinite(v[i]))return false;for(let j=i-left;j<=i+right;j++){if(j===i)continue;if(!Number.isFinite(v[j])||(high?(j<i?v[j]>v[i]:v[j]>=v[i]):(j<i?v[j]<v[i]:v[j]<=v[i])))return false}return true}
 const cqExtraCross=(a,b,i,up)=>i>0&&(up?a[i]>b[i]&&a[i-1]<=b[i-1]:a[i]<b[i]&&a[i-1]>=b[i-1]);
 function cqDivEngine(a,f){
@@ -1995,7 +1995,7 @@ function cqWTEngine(a,f,dirs,closed=()=>true){
   const sb=confB&&B>=f.strongThreshold,sr=confR&&R>=f.strongThreshold,gb=confB&&B>=f.goldThreshold,gr=confR&&R>=f.goldThreshold;
   if(confB)dot('diamond','#ffff00',5);if(confR)dot('diamond','#ff9800',5);if(sb)dot('up','#00ff00',6);if(sr)dot('down','#ff0000',6);if(gb||gr)dot('diamond','#ffd700',10);
   const status=gb?'BULL MAJEUR':gr?'BEAR MAJEUR':sb?'BULL FORT':sr?'BEAR FORT':confB?'BULL CONF.':confR?'BEAR CONF.':preBull?'PRE BULL':preBear?'PRE BEAR':'ATTENTE';
-  scores.push({B,R,ds,bull,bear,status,color:gb||sb||confB?'#00ff00':gr||sr||confR?'#ff0000':'#ffff00'});if(status!=='ATTENTE')events.push({i,status,B,R});
+  scores.push({B,R,ds,bull,bear,status,regB,regR,hidB,hidR,preBull,preBear,up,down,priceB,priceR,confB,confR,sb,sr,gb,gr,mtfComplete:ds.every(Number.isFinite),color:gb||sb||confB?'#00ff00':gr||sr||confR?'#ff0000':'#ffff00'});if(status!=='ATTENTE')events.push({i,status,B,R});
  }
  // Match Pine object history limits for line.new and label.new.
  const keepLabels=marks.filter(m=>m.shape==='label').slice(-400);return {wave,signal,marks:marks.filter(m=>m.shape!=='label').concat(keepLabels),segments:segments.slice(-400),events,scores};
@@ -2005,7 +2005,7 @@ const cqMTFCache=new Map();let cqMTFRefreshTimer=0;
 function cqMTFRefresh(){if(cqMTFRefreshTimer)return;const run=()=>{cqMTFRefreshTimer=0;if(!flags[cqWTName]||!chart||!fold.open)return;if(busy||tradeRendering){cqMTFRefreshTimer=setTimeout(run,150);return}if(shown.length)render()};cqMTFRefreshTimer=setTimeout(run,0)}
 
 function cqMTFLoad(gran){let rec=cqMTFCache.get(gran);if(rec&&(rec.loading||Date.now()-rec.at<1800000))return;rec=rec||{rows:new Map()};rec.at=Date.now();rec.loading=true;cqMTFCache.set(gran,rec);
- (async()=>{const now=Math.floor(Date.now()/1000),end0=Math.floor(now/gran)*gran;for(let j=0;j<12;j++){const end=end0-j*250*gran,start=end-250*gran,u=new URL('https://api.exchange.coinbase.com/products/BTC-USD/candles');u.search=new URLSearchParams({granularity:gran,start:new Date(start*1000).toISOString(),end:new Date(end*1000).toISOString()});const res=await fetch(u);if(!res.ok)throw Error('HTTP '+res.status);for(const q of await res.json())if(q.length>=6&&q.slice(0,6).every(Number.isFinite)&&q[0]+gran<=now)rec.rows.set(q[0],q);if(j===0&&chart&&flags[cqWTName])cqMTFRefresh();await new Promise(r=>setTimeout(r,130))}})().catch(()=>{}).finally(()=>{rec.loading=false;if(chart&&flags[cqWTName])cqMTFRefresh()});
+ (async()=>{const now=Math.floor(Date.now()/1000),end0=Math.floor(now/gran)*gran;for(let j=0,blocks=gran===3600&&units[tf][0]>=86400?24:12;j<blocks;j++){const end=end0-j*250*gran,start=end-250*gran,u=new URL('https://api.exchange.coinbase.com/products/BTC-USD/candles');u.search=new URLSearchParams({granularity:gran,start:new Date(start*1000).toISOString(),end:new Date(end*1000).toISOString()});const res=await fetch(u);if(!res.ok)throw Error('HTTP '+res.status);for(const q of await res.json())if(q.length>=6&&q.slice(0,6).every(Number.isFinite)&&q[0]+gran<=now)rec.rows.set(q[0],q);if(j===0&&chart&&flags[cqWTName])cqMTFRefresh();await new Promise(r=>setTimeout(r,130))}})().catch(()=>{}).finally(()=>{rec.loading=false;if(chart&&flags[cqWTName])cqMTFRefresh()});
 }
 function cqMTFRows(frame){
  const sec=cipherFrameSeconds(frame),gran=units[tf][0];if(!sec)return [];
@@ -2021,15 +2021,40 @@ function cqMTFRows(frame){
  return [...groups.values()].filter(r=>r.count===sec/step);
 }
 function cqMTFProject(a,f,frame){
- const rows=cqMTFRows(frame),sec=cipherFrameSeconds(frame),[w]=cqExtraWave(rows,'hlc3',f.channelLen,f.averageLen,f.signalLen),v=fusionEma(w.map(cqExtraNorm),f.smoothLen),dirs=v.map((x,i)=>i===0?undefined:x>v[i-1]?1:x<v[i-1]?-1:0);
- let j=-1;return a.map(q=>{while(j+1<rows.length&&rows[j+1].time+sec<=q.time)j++;return j>=0&&q.time-rows[j].time-sec<sec?dirs[j]:undefined});
+ const rows=cqMTFRows(frame),sec=cipherFrameSeconds(frame),[w]=cqExtraWave(rows,'hlc3',f.channelLen,f.averageLen,f.signalLen),v=fusionEma(w.map(cqExtraNorm),f.smoothLen),dirs=v.map((x,i)=>x>v[i-1]?1:x<v[i-1]?-1:0);
+ if(!sec)return a.map(()=>undefined);
+ // Pine request.security(..., expression[1], lookahead_on):
+ // historical lower TF = first intrabar's preceding closed bar;
+ // realtime lower TF = most recent intrabar's preceding closed bar.
+ // Missing Coinbase coverage is N/D rather than an invented direction.
+ let j=-1;const now=Date.now()/1000;
+ return a.map(q=>{
+  const chartEnd=dualEnd(q.time,tf),lower=sec<chartEnd-q.time;
+  let cutoff=q.time;
+  if(lower){if(chartEnd>now)cutoff=Math.min(chartEnd,now);else{const offset=sec===604800?-259200:0;cutoff=Math.ceil((q.time-offset)/sec)*sec+offset}}
+  while(j+1<rows.length&&rows[j+1].time+sec<=cutoff)j++;
+  return j>=0&&cutoff-rows[j].time-sec<sec?dirs[j]:undefined;
+ });
+}
+function cqExportIndicatorAudit(cp,name,paramsOnly=false){
+ const f=cqExtraCfg(name),v=cp.extraView;
+ const download=(content,ext,mime)=>{const url=URL.createObjectURL(new Blob([content],{type:mime})),link=document.createElement('a');link.href=url;link.download=name.replaceAll(' ','_')+'_'+tf+ext;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)};
+ if(paramsOnly){download(JSON.stringify({indicator:name,ticker:'COINBASE:BTCUSD',timeframe:tf,parameters:f},null,2),'.json','application/json');return}
+ if(!v)return;const {a,res}=v,div=name===cqDivName;
+ const header=['time','open','high','low','close','volume',...(div?['FORCE','SIGNAL','CIPHER_DIV_DIRECTION','CIPHER_DIV_VERDICT','CROSS_SPREAD']:['CQ WaveTrend','Signal WT','bullScore','bearScore','dir4h','dirD','dirW','mtfComplete','regularBull','regularBear','hiddenBull','hiddenBear','preBull','preBear','bullCrossClosed','bearCrossClosed','priceBullBreak','priceBearBreak','bullConfirmed','bearConfirmed','strongBull','strongBear','goldBull','goldBear','status'])];
+ const map=new Map();if(div)for(const e of res.events){if(!map.has(e.i))map.set(e.i,[]);map.get(e.i).push(e)}
+ const cell=x=>x==null||typeof x==='number'&&!Number.isFinite(x)?'':typeof x==='boolean'?(x?'1':'0'):typeof x==='string'?'"'+x.replaceAll('"','""')+'"':String(x);
+ const rows=a.map((q,i)=>{let info;if(div){const events=map.get(i)||[],d=events.some(e=>e.dir==='BULL')?1:events.length?-1:0,verdict=events.some(e=>e.verdict==='VALIDEE')?1:events.length?-1:0;info=[res.force[i],res.signal[i],d,verdict,res.force[i]-res.signal[i]]}else{const t=res.scores[i];info=[res.wave[i],res.signal[i],t.B,t.R,...t.ds,t.mtfComplete,t.regB,t.regR,t.hidB,t.hidR,t.preBull,t.preBear,t.up,t.down,t.priceB,t.priceR,t.confB,t.confR,t.sb,t.sr,t.gb,t.gr,t.status]}return [new Date(q.time*1000).toISOString(),q.open,q.high,q.low,q.close,q.volume,...info].map(cell).join(',')});
+ download(header.join(',')+'\n'+rows.join('\n'),'.csv','text/csv;charset=utf-8');
 }
 function cqExtraSettings(cp,name){
  if(cp.settings)return;const box=document.createElement('div');box.className='cqCipherInputs';const controls=new Map();let f=cqExtraCfg(name);
  for(const [group,fields] of cqExtraSchema(name)){const section=document.createElement('details');section.open=group===cqExtraSchema(name)[0][0];const title=document.createElement('summary');title.textContent=group;section.append(title);box.append(section);
   for(const [k,v,label,min=1,max=5000,step=1] of fields){let lab=document.createElement('label');lab.style.cssText='display:inline-flex;align-items:center;gap:6px;margin:5px';lab.textContent=label;let input=document.createElement(typeof v==='string'?'select':'input');if(typeof v==='boolean'){input.type='checkbox';input.checked=f[k]}else if(typeof v==='string'){for(const choice of cqExtraChoices(k))input.add(new Option(choice,choice));input.value=f[k]}else{input.type='number';input.min=min;input.max=max;input.step=step;input.value=f[k];input.style.width='82px'}input.onchange=()=>{let val=typeof v==='boolean'?input.checked:typeof v==='number'?Number(input.value):input.value;if(typeof v==='number'){if(!Number.isFinite(val)){input.value=f[k];return}val=cqExtraClip(step===1?Math.round(val):val,min,max);input.value=val}f={...cqExtraCfg(name),[k]:val};try{localStorage.setItem('cqNewPine_'+name,JSON.stringify(f))}catch{}render()};lab.append(input);section.append(lab);controls.set(k,input)}
  }
- const note=document.createElement('small');note.textContent=name===cqWTName?'MTF : bougies clôturées, N/D si l’historique Coinbase requis manque. Le score ne reçoit pas de bonus MTF sans deux directions concordantes.':'Les verdicts sont affichés au pivot, après le délai de confirmation du pivot.';box.append(note);cp.settingsHost.append(box);cp.settings=box;cp.resetInputs=()=>{f=cqExtraDefaults(name);for(const [k,input] of controls){if(input.type==='checkbox')input.checked=f[k];else input.value=f[k]}try{localStorage.setItem('cqNewPine_'+name,JSON.stringify(f))}catch{}};
+ const note=document.createElement('small');note.textContent=name===cqWTName?'MTF : échantillon du script Pine, N/D hors couverture Coinbase. Les scores historiques peuvent différer lorsque les données MTF manquent.':'Les verdicts sont affichés au pivot, après le délai de confirmation du pivot.';box.append(note);
+ const audit=document.createElement('div');audit.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:8px 0';
+ for(const [label,only] of [['Exporter les résultats CSV',false],['Exporter les paramètres JSON',true]]){const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.onclick=()=>cqExportIndicatorAudit(cp,name,only);audit.append(btn)}box.append(audit);cp.settingsHost.append(box);cp.settings=box;cp.resetInputs=()=>{f=cqExtraDefaults(name);for(const [k,input] of controls){if(input.type==='checkbox')input.checked=f[k];else input.value=f[k]}try{localStorage.setItem('cqNewPine_'+name,JSON.stringify(f))}catch{}};
 }
 // Native chart line series always display the oscillator. The chart's own
 // primitive renderer draws only the authored extra graphics in pane coordinates.
