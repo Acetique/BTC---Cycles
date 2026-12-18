@@ -1345,7 +1345,7 @@ function customizePanel(name,host,ch,series,labels,header){
  const gear=document.createElement('button');gear.type='button';gear.className='cqIndicatorGear';gear.textContent='⚙';gear.title='Paramètres '+name;gear.setAttribute('aria-label',gear.title);gear.onclick=()=>{hi.value=cqFullMode()?host.offsetHeight:pref.height;(name==='Cipher'||cqExtraNames.includes(name)?inputTab:styleTab).click();if(!dlg.open)dlg.showModal()};header.append(gear);cqInstallPaneOrder(name,host,header);cqInstallPaneZoom(cursorPane,header);if(extraPanels[name])extraPanels[name].openSettings=()=>gear.click();styleTab.click();
  if(name!=='Cipher'&&!cqExtraNames.includes(name)){inputTab.hidden=true;}else{hint.remove();extraPanels[name].settingsHost=inputs;}
 
- series.forEach((line,i)=>{const o=line.options(),original={color:o.color,width:o.lineWidth||2,lineStyle:cqLineStyleCode(o.lineStyle)},st=pref.styles[i]||(pref.styles[i]={...original});const lab=document.createElement('label');lab.textContent=labels[i]||name;const col=document.createElement('input');col.type='color';col.value=/^#[0-9a-f]{6}$/i.test(st.color)?st.color:'#64748b';col.title='Couleur '+lab.textContent;lab.append(col);let w=null,ls=null;if(o.lineWidth!==undefined){w=document.createElement('select');for(let n=1;n<=4;n++)w.add(new Option(n+' px',n));w.value=st.width;lab.append(w);ls=cqLineStyleSelect(st.lineStyle??original.lineStyle);lab.append(ls)}function apply(){st.color=col.value;const opts={color:st.color};if(w){st.width=Number(w.value);opts.lineWidth=st.width}if(ls){st.lineStyle=cqLineStyleCode(ls.value);opts.lineStyle=st.lineStyle}line.applyOptions(opts);savePanelPrefs()}col.oninput=apply;if(w)w.onchange=apply;if(ls)ls.onchange=apply;resetStyles.push(()=>{col.value=/^#[0-9a-f]{6}$/i.test(original.color)?original.color:'#64748b';if(w)w.value=original.width;if(ls)ls.value=cqLineStyles[original.lineStyle];apply()});apply();tools.append(lab)});
+ series.forEach((line,i)=>{const o=line.options(),original={color:o.color,width:o.lineWidth||2,lineStyle:cqLineStyleCode(o.lineStyle)},st=pref.styles[i]||(pref.styles[i]={...original});const lab=document.createElement('label');lab.textContent=labels[i]||name;const col=document.createElement('input');col.type='color';col.value=/^#[0-9a-f]{6}$/i.test(st.color)?st.color:'#64748b';col.title='Couleur '+lab.textContent;lab.append(col);let w=null,ls=null;if(o.lineWidth!==undefined&&!(cqExtraNames.includes(name)&&i===2)){w=document.createElement('select');for(let n=1;n<=4;n++)w.add(new Option(n+' px',n));w.value=st.width;lab.append(w);ls=cqLineStyleSelect(st.lineStyle??original.lineStyle);lab.append(ls)}function apply(){st.color=col.value;const opts={color:st.color};if(w){st.width=Number(w.value);opts.lineWidth=st.width}if(ls){st.lineStyle=cqLineStyleCode(ls.value);opts.lineStyle=st.lineStyle}line.applyOptions(opts);savePanelPrefs();if(cqExtraNames.includes(name)&&extraPanels[name]?.extraView){cqNativeData(extraPanels[name]);extraPanels[name].invalidateExtra?.()}}col.oninput=apply;if(w)w.onchange=apply;if(ls)ls.onchange=apply;resetStyles.push(()=>{col.value=/^#[0-9a-f]{6}$/i.test(original.color)?original.color:'#64748b';if(w)w.value=original.width;if(ls)ls.value=cqLineStyles[original.lineStyle];apply()});apply();tools.append(lab)});
  const grip=document.createElement('div');grip.className='cqPaneGrip';grip.title='Glisser vers le haut ou le bas pour redimensionner';grip.textContent='↕  ━━━━━  ↕';grip.tabIndex=0;grip.setAttribute('role','separator');grip.setAttribute('aria-orientation','horizontal');grip.setAttribute('aria-label','Hauteur '+name);host.after(grip);let start=null;grip.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();start=[e.clientY,host.offsetHeight,e.pointerId];grip.setPointerCapture(e.pointerId);grip.classList.add('dragging')});grip.addEventListener('pointermove',e=>{if(start&&e.pointerId===start[2]){e.preventDefault();height(start[1]+(e.clientY-start[0])/(host.getBoundingClientRect().height/host.offsetHeight||1))}});for(const event of ['pointerup','pointercancel','lostpointercapture'])grip.addEventListener(event,()=>{start=null;grip.classList.remove('dragging');savePanelPrefs()});grip.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();height(host.offsetHeight+(e.key==='ArrowDown'?20:-20));savePanelPrefs()}});grip.addEventListener('dblclick',()=>{height(defaultHeight,'reset');hi.value=pref.height;savePanelPrefs()});
 
  ch.applyOptions({handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,axisPressedMouseMove:true,axisDoubleClickReset:true}});
@@ -1897,88 +1897,71 @@ function cqExtraSettings(cp,name){
  }
  const note=document.createElement('small');note.textContent=name===cqWTName?'MTF : bougies clôturées, N/D si l’historique Coinbase requis manque. Le score ne reçoit pas de bonus MTF sans deux directions concordantes.':'Les verdicts sont affichés au pivot, après le délai de confirmation du pivot.';box.append(note);cp.settingsHost.append(box);cp.settings=box;cp.resetInputs=()=>{f=cqExtraDefaults(name);for(const [k,input] of controls){if(input.type==='checkbox')input.checked=f[k];else input.value=f[k]}try{localStorage.setItem('cqNewPine_'+name,JSON.stringify(f))}catch{}};
 }
-// Measure the actual Lightweight Charts plot canvas, not the outer panel box.
-// A fullscreen transition can temporarily leave those two geometries different.
-function cqNativePlot(host,ch){
- if(!host||!ch||!host.clientWidth||!host.clientHeight)return null;
- const ts=ch.timeScale(),pw=ts.width();if(!Number.isFinite(pw)||pw<2)return null;
- const candidates=[...host.querySelectorAll('canvas')].filter(c=>c.parentElement!==host&&c.clientWidth>2&&c.clientHeight>2&&c.getClientRects().length);
- // Plot canvas is the widest native drawing surface; axes occupy separate cells.
- const cv=candidates.sort((a,b)=>Math.abs(a.clientWidth-pw)-Math.abs(b.clientWidth-pw)||b.clientHeight-a.clientHeight)[0];
- if(!cv)return null;const r=cv.getBoundingClientRect();
- if(r.width<2||r.height<2)return null;
- return {rect:r,width:pw,height:cv.clientHeight};
+// Native chart line series always display the oscillator. The chart's own
+// primitive renderer draws only the authored extra graphics in pane coordinates.
+function cqNativeFallback(cp){
+ if(!cp.extraView)return;const {name,a,f,res}=cp.extraView,div=name===cqDivName;
+ const marks=res.marks.filter(m=>a[m.i]).map(m=>({time:a[m.i].time,position:m.edge==='top'?'aboveBar':m.edge==='bottom'?'belowBar':m.shape==='label'?(m.up?'belowBar':'aboveBar'):'inBar',shape:m.shape==='up'?'arrowUp':m.shape==='down'?'arrowDown':m.shape==='diamond'||m.shape==='x'?'square':'circle',color:m.color,text:m.text||'',size:Math.max(1,(m.size||4)/4)})).sort((x,y)=>x.time-y.time);
+ cp.series[0].setMarkers(marks);
+ for(const l of cp.nativeLevels||[])cp.series[0].removePriceLine(l);
+ cp.nativeLevels=(div?[30,50,70]:f.showLevels?[0,f.extremeOS,f.oversold,50,f.overbought,f.extremeOB,100]:[]).map(v=>cp.series[0].createPriceLine({price:v,color:'#64748b55',lineWidth:1,lineStyle:2,axisLabelVisible:false,title:''}));
 }
-function cqMasterTimeline(cp){
- const master=chart?.timeScale(),cv=cp.extraCanvas;if(!master||!cv||!cp.extraView?.a.length)return null;
- const main=cqNativePlot(plot,chart),pane=cqNativePlot(cp.host,cp.ch);if(!main||!pane)return null;
- const range=master.getVisibleLogicalRange();if(!range||!Number.isFinite(range.from+range.to)||range.to<=range.from)return null;
- // Fit the overlay exactly over the native plot, excluding both axes.
- const hostRect=cp.host.getBoundingClientRect(),sx=hostRect.width/cp.host.clientWidth,sy=hostRect.height/cp.host.clientHeight;
- if(!Number.isFinite(sx+sy)||sx<=0||sy<=0)return null;
- const left=(pane.rect.left-hostRect.left)/sx,top=(pane.rect.top-hostRect.top)/sy,w=pane.rect.width/sx,h=pane.rect.height/sy;
- if(w<2||h<2||!Number.isFinite(w+h))return null;
- for(const [key,value] of [['left',left+'px'],['top',top+'px'],['width',w+'px'],['height',h+'px'],['right','auto'],['bottom','auto']])if(cv.style.getPropertyValue(key)!==value)cv.style.setProperty(key,value,'important');
- const overlay=cv.getBoundingClientRect();if(overlay.width<2||overlay.height<2)return null;
- const cw=cv.clientWidth,ch=cv.clientHeight;if(cw<2||ch<2)return null;
- const map=x=>Number.isFinite(x)?(main.rect.left+x*main.rect.width/main.width-overlay.left)*cw/overlay.width:null;
- const y=v=>Number.isFinite(v)?(pane.rect.top+v*pane.rect.height/pane.height-overlay.top)*ch/overlay.height:null;
- const a=cp.extraView.a,lo=Math.max(0,Math.floor(range.from)-2),hi=Math.min(a.length-1,Math.ceil(range.to)+2);
- if(hi<lo)return null;
- // Once the master has real time points, use those coordinates; don't commit a
- // frame while the library is still initializing its time scale.
- const timeX=i=>a[i]?map(master.timeToCoordinate(a[i].time)):null;
- const sample=lo+Math.floor((hi-lo)/2),x0=timeX(sample);
- if(!Number.isFinite(x0))return null;
- const neighbor=sample<hi?sample+1:sample>lo?sample-1:sample,x1=timeX(neighbor);
- const spacing=Number.isFinite(x1)&&neighbor!==sample?Math.abs(x1-x0):Math.max(1,main.rect.width/(range.to-range.from)*cw/overlay.width);
- return {range,spacing,x:t=>map(master.timeToCoordinate(t)),y,width:cw,height:ch,right:map(main.width),nativeRight:Math.min(cw,map(main.width)??cw),origin:map(0),sample:x0,overlay,geometry:[main.rect.left,main.rect.width,pane.rect.left,pane.rect.top,pane.rect.width,pane.rect.height,overlay.left,overlay.top,overlay.width,overlay.height].join('|')};
+function cqNativeData(cp){
+ if(!cp?.extraView)return;
+ const {name,a,f,res,future}=cp.extraView,div=name===cqDivName,v=div?res.force:res.wave,s=res.signal,up=cp.series[0].options().color,down=cp.series[2].options().color;
+ // One native dynamic-color line and its signal; the third series is a style
+ // preference for the falling color only. All share the same exact time axis.
+ cp.series[0].setData(a.map((q,i)=>Number.isFinite(v[i])?{time:q.time,value:v[i],color:(div?v[i]>=s[i]:v[i]>v[i-1])?up:down}:{time:q.time}).concat(future));
+ cp.series[1].setData(a.map((q,i)=>(div||f.showSignal)&&Number.isFinite(s[i])?{time:q.time,value:s[i]}:{time:q.time}).concat(future));
+ cp.series[2].setData([]);cp.series[0].applyOptions({lineVisible:true,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false});cp.series[1].applyOptions({lineVisible:div||f.showSignal,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false});cp.series[2].applyOptions({lineVisible:false,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false});
+ if(cp.extraPrimitiveFailed)cqNativeFallback(cp);else cp.extraRequestUpdate?.();
 }
 function cqExtraInstall(cp){
- if(cp.extraCanvas)return;const cv=document.createElement('canvas');cv.className='cqExtraOverlay';cv.style.cssText='position:absolute!important;left:0;top:0;width:1px!important;height:1px!important;pointer-events:none;z-index:5;display:block!important;box-sizing:content-box!important;padding:0!important;border:0!important;';cp.host.style.position='relative';cp.host.append(cv);cp.extraCanvas=cv;
+ if(cp.extraInstalled)return;cp.extraInstalled=true;
  cp.extraAnchor=cp.ch.addLineSeries({color:'transparent',lineVisible:false,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:100}})});
- for(const s of cp.series)s.applyOptions({lineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,priceLineVisible:false});
  cp.ch.applyOptions({grid:{vertLines:{visible:false},horzLines:{visible:false}},rightPriceScale:{scaleMargins:{top:.045,bottom:.045},autoScale:true}});
- let old='',lastSize='',retry=3;cp.invalidateExtra=()=>{old='';retry=3};
- new ResizeObserver(()=>{cp.invalidateExtra()}).observe(cp.host);
- function frame(){requestAnimationFrame(frame);if(!fold.open||cp.el.hidden||!cp.extraView||!cp.host.clientWidth){old='';return}if(tradeRendering)return;
-  const timeline=cqMasterTimeline(cp);if(!timeline){old='';return}const r=timeline.range,y0=cp.extraAnchor.priceToCoordinate(0),y1=cp.extraAnchor.priceToCoordinate(100);
-  if(!Number.isFinite(y0)||!Number.isFinite(y1)||y0===y1){old='';return}
-  const sig=[cp.extraVersion,r.from,r.to,timeline.geometry,timeline.sample,timeline.spacing,y0,y1,devicePixelRatio,...cp.series.map(s=>JSON.stringify(s.options()))].join('|');
-  const size=timeline.width+':'+timeline.height;if(size!==lastSize){lastSize=size;retry=3}
-  if(sig===old&&retry<=0)return;if(cqExtraPaint(cp,timeline)!==false){old=sig;retry=Math.max(0,retry-1)}else{old='';retry=3}
- }requestAnimationFrame(frame);
+ cp.invalidateExtra=()=>cp.extraRequestUpdate?.();
+ // Primitives are attached to the visible chart-owned series and receive the
+ // actual canvas media dimensions. No standalone overlay or CSS transforms.
+ function fail(err){if(cp.extraPrimitiveFailed)return;cp.extraPrimitiveFailed=true;console.warn('Rendu complémentaire CQ indisponible',err);requestAnimationFrame(()=>{if(cp.extraView)cqNativeFallback(cp)})}
+ if(typeof cp.series[0].attachPrimitive!=='function'){fail('API primitive indisponible');return}
+ try{
+  const makeView=layer=>{const renderer={draw(target){if(!cp.extraView||cp.extraPrimitiveFailed||cp.el.hidden)return;try{target.useMediaCoordinateSpace(scope=>cqDrawNativeExtras(cp,scope,layer))}catch(e){fail(e)}}};return {zOrder:()=>layer==='background'?'bottom':'top',renderer:()=>renderer}};
+  const views=[makeView('background'),makeView('marks')],primitive={attached(p){cp.extraRequestUpdate=p.requestUpdate},detached(){cp.extraRequestUpdate=null},paneViews(){return views}};
+  cp.extraPrimitive=primitive;cp.series[0].attachPrimitive(primitive);
+ }catch(e){fail(e)}
 }
-function cqExtraPaint(cp,timeline=cqMasterTimeline(cp)){
- if(!timeline)return false;const {name,a,f,res}=cp.extraView,cv=cp.extraCanvas,ctx=cv.getContext('2d'),r=timeline.range,w=timeline.width,h=timeline.height,pw=timeline.nativeRight,ph=h,d=Math.min(3,devicePixelRatio||1);
- if(!ctx||!r||!a.length||pw<1||ph<1||!Number.isFinite(cp.extraAnchor.priceToCoordinate(0))||!Number.isFinite(cp.extraAnchor.priceToCoordinate(100)))return false;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}ctx.setTransform(cv.width/w,0,0,cv.height/h,0,0);ctx.clearRect(0,0,w,h);
- const Y=v=>Number.isFinite(v)?timeline.y(cp.extraAnchor.priceToCoordinate(v)):null,X=i=>a[i]?timeline.x(a[i].time):null,ok=(...xs)=>xs.every(Number.isFinite),lo=Math.max(0,Math.floor(r.from)-2),hi=Math.min(a.length-1,Math.ceil(r.to)+2),option=i=>cp.series[i].options();
- if(!ok(Y(0),Y(100)))return false;ctx.save();ctx.beginPath();ctx.rect(0,0,pw,ph);ctx.clip();
+function cqDrawNativeExtras(cp,scope,layer){
+ const {name,a,f,res}=cp.extraView,ctx=scope.context,ts=cp.ch.timeScale(),r=ts.getVisibleLogicalRange(),pw=scope.mediaSize.width,ph=scope.mediaSize.height;
+ if(!ctx||!r||!a.length||pw<2||ph<2)return;
+ const Y=v=>Number.isFinite(v)?cp.extraAnchor.priceToCoordinate(v):null,X=i=>a[i]?ts.timeToCoordinate(a[i].time):null,ok=(...xs)=>xs.every(Number.isFinite),lo=Math.max(0,Math.floor(r.from)-2),hi=Math.min(a.length-1,Math.ceil(r.to)+2),option=i=>cp.series[i].options();
+ if(!ok(Y(0),Y(100))||hi<lo)return;
+ const mid=Math.max(lo,Math.min(hi,Math.round((lo+hi)/2))),x0=X(mid),x1=X(Math.min(hi,mid+1));const timeline={spacing:ok(x0,x1)&&x0!==x1?Math.abs(x1-x0):pw/Math.max(1,r.to-r.from)};
+ ctx.save();try{ctx.beginPath();ctx.rect(0,0,pw,ph);ctx.clip();
  const line=(x1,y1,x2,y2,color,width=1,alpha=1,dash=[])=>{if(!ok(x1,y1,x2,y2))return;ctx.strokeStyle=color;ctx.globalAlpha=alpha;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.globalAlpha=1;ctx.setLineDash([])};
  const level=(v,c,alpha,dash=[])=>line(0,Y(v),pw,Y(v),c,1,alpha,dash);
- const dash=o=>o.lineStyle===1?[1,3]:o.lineStyle===2?[6,4]:[];
- function curve(v,opt,alpha=1){let points=[],last=null,op=null;function flush(){if(points.length<2)return;ctx.globalAlpha=alpha;ctx.strokeStyle=op.color;ctx.lineWidth=op.lineWidth;ctx.setLineDash(dash(op));ctx.beginPath();ctx.moveTo(...points[0]);for(const p of points.slice(1))ctx.lineTo(...p);ctx.stroke();ctx.globalAlpha=1;ctx.setLineDash([])}
- for(let i=lo;i<=hi;i++){let x=X(i),y=Y(v[i]);if(!ok(x,y)){flush();points=[];last=null;continue}const o=option(opt(i)),key=[o.color,o.lineWidth,o.lineStyle].join('|');if(last!==key){flush();points=points.length?[points.at(-1),[x,y]]:[[x,y]];op=o;last=key}else points.push([x,y])}flush()}
- if(name===cqDivName){
+ if(layer==='background'){if(name===cqDivName){
   level(50,'#808080',.25,[1,3]);level(70,'#ff0000',.12,[1,3]);level(30,'#00ff00',.12,[1,3]);
   for(let i=lo+1;i<=hi;i++){let xs=[X(i-1),X(i),Y(res.force[i-1]),Y(res.force[i]),Y(res.signal[i]),Y(res.signal[i-1])];if(!ok(...xs))continue;const [x0,x1,y0,y1,s1,s0]=xs;ctx.fillStyle=option(res.force[i]>=res.signal[i]?0:2).color;ctx.globalAlpha=.1;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.lineTo(x1,s1);ctx.lineTo(x0,s0);ctx.closePath();ctx.fill();ctx.globalAlpha=1}
-  curve(res.force,i=>res.force[i]>=res.signal[i]?0:2);curve(res.signal,()=>1);
+
  }else{
   if(f.showBackground){let step=timeline.spacing||6;for(let i=lo;i<=hi;i++){const x=X(i),v=res.wave[i];if(!ok(x)||v>f.oversold&&v<f.overbought)continue;ctx.fillStyle=v>=f.overbought?'#ff0000':'#008080';ctx.globalAlpha=.1;ctx.fillRect(x-step/2,0,step+.5,ph);ctx.globalAlpha=1}}
   if(f.showLevels)for(const [v,c,alpha] of [[100,'#808080',.1],[f.extremeOB,'#ff0000',.45],[f.overbought,'#ff0000',.3],[50,'#ffffff',.35],[f.oversold,'#00ffff',.3],[f.extremeOS,'#00ffff',.45],[0,'#808080',.1]])level(v,c,alpha);
-  curve(res.wave,i=>res.wave[i]>res.wave[i-1]?0:2);if(f.showSignal)curve(res.signal,()=>1,.75);
-  for(const seg of res.segments)if(seg.to>=lo&&seg.from<=hi)line(X(seg.from),Y(seg.y1),X(seg.to),Y(seg.y2),seg.color,2,1,seg.dashed?[6,4]:[]);
+
  }
+ }else{
+ if(name!==cqDivName)for(const seg of res.segments)if(seg.to>=lo&&seg.from<=hi)line(X(seg.from),Y(seg.y1),X(seg.to),Y(seg.y2),seg.color,2,1,seg.dashed?[6,4]:[]);
  for(const m of res.marks){if(m.i<lo||m.i>hi)continue;const x=X(m.i),z=Math.max(4,Math.round((m.size||5)*1.55)),edgePad=Math.min(ph/2,z+5),y=m.edge==='top'?edgePad:m.edge==='bottom'?ph-edgePad:Y(m.y);if(!ok(x,y))continue;ctx.fillStyle=m.color;ctx.strokeStyle=m.color;ctx.lineWidth=2;ctx.beginPath();if(m.shape==='circle'){ctx.arc(x,y,z,0,Math.PI*2);ctx.fill()}else if(m.shape==='x'){line(x-z,y-z,x+z,y+z,m.color,2.2);line(x-z,y+z,x+z,y-z,m.color,2.2)}else if(m.shape==='label'){ctx.font='10px system-ui';const tw=ctx.measureText(m.text).width+8,yy=m.up?y+7:y-20;ctx.globalAlpha=.25;ctx.fillRect(x-tw/2,yy,tw,14);ctx.globalAlpha=1;ctx.textAlign='center';ctx.fillText(m.text,x,yy+10)}else{if(m.shape==='diamond'){ctx.moveTo(x,y-z);ctx.lineTo(x+z,y);ctx.lineTo(x,y+z);ctx.lineTo(x-z,y)}else{const up=m.shape==='up'?1:-1;ctx.moveTo(x,y-z*up);ctx.lineTo(x+z,y+z*up);ctx.lineTo(x-z,y+z*up)}ctx.closePath();ctx.fill();if(m.text){ctx.font='10px system-ui';ctx.textAlign='center';ctx.fillText(m.text,x,y+(m.edge==='bottom'?-10:17))}}}
  // Pine dashboard drawn above the oscillator, not as extra page content.
  if(f.showTable){let rows;if(name===cqDivName){const t=res.last;rows=[[['CIPHER','#c0c0c0'],[t.dir+' '+t.type,'#ffffff']],[['CROSS','#c0c0c0'],[t.cross,t.dir==='BULL'?'#00ff00':t.dir==='BEAR'?'#ff0000':'#ffffff']],[['AGE','#c0c0c0'],[Number.isFinite(t.age)?t.age+' bar':'—','#ffffff']],[['VERDICT','#ffffff'],[t.verdict,t.verdict==='VALIDEE'?(t.dir==='BULL'?'#00ff00':'#ff0000'):'#808080']]]}else{const s=res.scores.at(-1);if(s){const dir=v=>[v===1?'HAUSSE':v===-1?'BAISSE':v===0?'NEUTRE':'N/D',v===1?'#00ff00':v===-1?'#ff0000':'#808080'];rows=[[['CQ WT PRO V2.1','#ffffff'],['BULL','#00ff00'],['BEAR','#ff0000']],[['SCORE','#ffffff'],[String(s.B),'#00ff00'],[String(s.R),'#ff0000']],...['4H','DAILY','WEEKLY'].map((v,i)=>[[v,'#ffffff'],dir(s.ds[i]),['','#ffffff']]),[['MTF','#ffffff'],[s.bull+'/3','#00ff00'],[s.bear+'/3','#ff0000']],[['SIGNAL','#ffffff'],[s.status,s.color],['','#ffffff']]]}}
- if(rows){ctx.font='10px system-ui';const cols=rows[0].length,widths=Array.from({length:cols},(_,i)=>Math.max(...rows.map(row=>ctx.measureText(row[i][0]).width))+12),total=widths.reduce((s,v)=>s+v,0),rh=Math.min(17,(ph-6)/rows.length),left=f.tablePosition?.includes('Left')?3:Math.max(3,pw-total-3),top=f.tablePosition?.includes('Bottom')?Math.max(3,ph-rh*rows.length-3):3;ctx.textAlign='center';ctx.textBaseline='middle';rows.forEach((row,i)=>{let x=left;row.forEach(([t,color],j)=>{ctx.fillStyle=i===0&&name===cqWTName?'#173e87dd':'#0b121ce6';ctx.fillRect(x,top+i*rh,widths[j],rh);ctx.strokeStyle='#80808059';ctx.strokeRect(x,top+i*rh,widths[j],rh);ctx.fillStyle=color;ctx.fillText(t,x+widths[j]/2,top+(i+.5)*rh);x+=widths[j]})})}}
- ctx.restore();
+ if(rows&&ph>=rows.length*11+6){ctx.font='10px system-ui';const cols=rows[0].length,widths=Array.from({length:cols},(_,i)=>Math.max(...rows.map(row=>ctx.measureText(row[i][0]).width))+12),total=widths.reduce((s,v)=>s+v,0),rh=Math.min(17,(ph-6)/rows.length),left=f.tablePosition?.includes('Left')?3:Math.max(3,pw-total-3),top=f.tablePosition?.includes('Bottom')?Math.max(3,ph-rh*rows.length-3):3;ctx.textAlign='center';ctx.textBaseline='middle';rows.forEach((row,i)=>{let x=left;row.forEach(([t,color],j)=>{ctx.fillStyle=i===0&&name===cqWTName?'#173e87dd':'#0b121ce6';ctx.fillRect(x,top+i*rh,widths[j],rh);ctx.strokeStyle='#80808059';ctx.strokeRect(x,top+i*rh,widths[j],rh);ctx.fillStyle=color;ctx.fillText(t,x+widths[j]/2,top+(i+.5)*rh);x+=widths[j]})})}else if(rows&&ph>=13){const t=name===cqDivName?res.last.dir+' '+res.last.verdict:'BULL '+(res.scores.at(-1)?.B??'—')+' / BEAR '+(res.scores.at(-1)?.R??'—');ctx.font='10px system-ui';ctx.textAlign='right';ctx.textBaseline='top';ctx.fillStyle='#0b121cee';const tw=ctx.measureText(t).width+8;ctx.fillRect(pw-tw-3,2,tw,13);ctx.fillStyle='#e7eef7';ctx.fillText(t,pw-6,3)}}
+ }
+ }finally{ctx.restore()}
 }
 function renderCQExtras(a,future,panel){
  for(const name of cqExtraNames){if(!flags[name]){panel(name,[]);continue}const f=cqExtraCfg(name),div=name===cqDivName,res=div?cqDivEngine(a,f):cqWTEngine(a,f,[f.tf4h,f.tfD,f.tfW].map(frame=>cqMTFProject(a,f,frame)),fusionClosed),v=div?res.force:res.wave,s=res.signal;
   panel(name,[[v,'#00ff00',false,3],[div||f.showSignal?s:s.map(()=>NaN),div?'#ffffff':'#ff0000',false,2],[v,div?'#ff0000':'#ffff00',false,3]],[]);
-  const cp=extraPanels[name];cqExtraSettings(cp,name);cqExtraInstall(cp);cp.extraAnchor.setData(a.map((q,i)=>({time:q.time,value:i%2?0:100})).concat(future));cp.extraView={name,a,f,res};cp.extraVersion=(cp.extraVersion||0)+1;cp.invalidateExtra?.();
+  const cp=extraPanels[name];cqExtraSettings(cp,name);cqExtraInstall(cp);cp.extraAnchor.setData(a.map((q,i)=>({time:q.time,value:i%2?0:100})).concat(future));cp.extraView={name,a,f,res,future};cp.extraVersion=(cp.extraVersion||0)+1;cqNativeData(cp);cp.invalidateExtra?.();
  }
 }
 
@@ -1992,7 +1975,7 @@ function renderTechnical(a,future){
  let mid=c.map((_,i)=>mean(c,i,20)), sd=c.map((_,i)=>Number.isFinite(mid[i])?Math.sqrt(c.slice(i-19,i+1).reduce((z,x)=>z+(x-mid[i])**2,0)/20):NaN);
  overlay('Bollinger','bbmid',mid,'#f59e0b');overlay('Bollinger','bbup',mid.map((x,i)=>x+2*sd[i]),'#60a5fa');overlay('Bollinger','bblo',mid.map((x,i)=>x-2*sd[i]),'#60a5fa');
 
- function panel(name,defs,levels=[]){let p=extraPanels[name];if(!flags[name]){if(p){p.el.hidden=true;p.el.style.display='none'}return}if(!p){let el=document.createElement('div');el.className='tradeTechnical';el.style.cssText='display:block;flex:0 0 auto;min-height:110px;width:100%;margin:4px 0';let label=document.createElement('strong');label.textContent=name;let host=document.createElement('div');host.style.cssText='height:'+(cqExtraNames.includes(name)?245:name==='Cipher'?205:90)+'px;width:100%';el.append(label,host);$('tradeRead').before(el);let ch=L.createChart(host,{autoSize:true,layout:{background:{color:'#0b121c'},textColor:'#b4c6d8'},grid:{vertLines:{visible:false}},crosshair:{vertLine:{visible:false,labelVisible:false}},rightPriceScale:{minimumWidth:85},timeScale:{tickMarkFormatter:tradeTick},localization:{timeFormatter:tradeTime}});let series=defs.map(([v,color,hist,width])=>hist?ch.addHistogramSeries({color,priceLineVisible:false}):ch.addLineSeries({color,lineWidth:width||2,priceLineVisible:false}));for(let level of levels)series[0].createPriceLine({price:level,color:'#64748b',lineStyle:2,lineWidth:1});p=extraPanels[name]={el,ch,series,host};customizePanel(name,host,ch,series,name==='MACD'?['MACD','Signal','Histogramme']:name==='Sto RSI'?['%K','%D']:name==='Cipher Div Validator'?['FORCE haussière','SIGNAL','FORCE baissière']:name==='WaveTrend Anomaly'?['WaveTrend hausse','Signal WT','WaveTrend baisse']:name==='Cipher'?['WaveTrend 1','WaveTrend 2','Fast WT','Money Flow','RSI','Stoch K','Stoch D','Schaff Trend Cycle']:['MFI'],label);}p.el.hidden=false;p.el.style.display='block';p.ch.timeScale().applyOptions({timeVisible:units[tf][0]<86400});defs.forEach(([v],i)=>p.series[i].setData(data(v).concat(future)));let r=chart.timeScale().getVisibleLogicalRange();if(r){sync=true;try{p.ch.timeScale().setVisibleLogicalRange(r)}finally{sync=false}}}
+ function panel(name,defs,levels=[]){let p=extraPanels[name];if(!flags[name]){if(p){p.el.hidden=true;p.el.style.display='none'}return}if(!p){let el=document.createElement('div');el.className='tradeTechnical';el.style.cssText='display:block;flex:0 0 auto;min-height:110px;width:100%;margin:4px 0';let label=document.createElement('strong');label.textContent=name;let host=document.createElement('div');host.style.cssText='height:'+(cqExtraNames.includes(name)?245:name==='Cipher'?205:90)+'px;width:100%';el.append(label,host);$('tradeRead').before(el);let ch=L.createChart(host,{autoSize:true,layout:{background:{color:'#0b121c'},textColor:'#b4c6d8'},grid:{vertLines:{visible:false}},crosshair:{vertLine:{visible:false,labelVisible:false}},rightPriceScale:{minimumWidth:85},timeScale:{tickMarkFormatter:tradeTick},localization:{timeFormatter:tradeTime}});let series=defs.map(([v,color,hist,width])=>hist?ch.addHistogramSeries({color,priceLineVisible:false}):ch.addLineSeries({color,lineWidth:width||2,priceLineVisible:false}));for(let level of levels)series[0].createPriceLine({price:level,color:'#64748b',lineStyle:2,lineWidth:1});p=extraPanels[name]={el,ch,series,host};customizePanel(name,host,ch,series,name==='MACD'?['MACD','Signal','Histogramme']:name==='Sto RSI'?['%K','%D']:name==='Cipher Div Validator'?['FORCE (hausse / style)','SIGNAL','FORCE (couleur baisse)']:name==='WaveTrend Anomaly'?['WaveTrend (hausse / style)','Signal WT','WaveTrend (couleur baisse)']:name==='Cipher'?['WaveTrend 1','WaveTrend 2','Fast WT','Money Flow','RSI','Stoch K','Stoch D','Schaff Trend Cycle']:['MFI'],label);}p.el.hidden=false;p.el.style.display='block';p.ch.timeScale().applyOptions({timeVisible:units[tf][0]<86400});defs.forEach(([v],i)=>p.series[i].setData(data(v).concat(future)));let r=chart.timeScale().getVisibleLogicalRange();if(r){sync=true;try{p.ch.timeScale().setVisibleLogicalRange(r)}finally{sync=false}}}
  let tp=a.map(q=>(q.high+q.low+q.close)/3), flow=tp.map((x,i)=>x*a[i].volume), pos=flow.map((x,i)=>i&&tp[i]>tp[i-1]?x:0), neg=flow.map((x,i)=>i&&tp[i]<tp[i-1]?x:0);let mfi=tp.map((_,i)=>{if(i<14)return NaN;let p=mean(pos,i,14),m=mean(neg,i,14);return m===0?(p===0?50:100):100-100/(1+p/m)});panel('MFI',[[mfi,'#34d399']],[20,80]);let fast=ema(c,12),slow=ema(c,26),mac=fast.map((x,i)=>x-slow[i]),sig=ema(mac,9);panel('MACD',[[mac,'#38bdf8'],[sig,'#f59e0b'],[mac.map((x,i)=>x-sig[i]),'#64748b',true]],[0]);let st=rsi.map((x,i)=>{let w=rsi.slice(Math.max(0,i-13),i+1);if(w.length<14||!w.every(Number.isFinite))return NaN;let lo=Math.min(...w),hi=Math.max(...w);return hi===lo?50:100*(x-lo)/(hi-lo)}),k=st.map((_,i)=>mean(st,i,3)),d=k.map((_,i)=>mean(k,i,3));panel('Sto RSI',[[k,'#38bdf8'],[d,'#f59e0b']],[20,80]);
  renderCQExtras(a,future,panel);
  const cn='Cipher';
@@ -2332,5 +2315,5 @@ if(current())schedule();
 </style>
 
 <style>
-#tradeFold .cqAdjustablePane .cqExtraOverlay{box-sizing:content-box!important;border:0!important;padding:0!important;margin:0!important;max-width:none!important;max-height:none!important;pointer-events:none!important;object-fit:fill!important;transform:none!important}
+
 </style>
