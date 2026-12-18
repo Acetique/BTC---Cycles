@@ -1391,20 +1391,27 @@ function cqInstallTradeCurveMenu(){
   const d=document.createElement('dialog');d.id='tradeCurveDialog';d.className='cqHistoricalDialog';d.setAttribute('aria-label','Style des courbes');const h=document.createElement('h3');h.textContent='Style des courbes';d.append(h);
   const prefSection=document.createElement('section');prefSection.className='cqDefaultIndicatorSection';
   const prefTitle=document.createElement('h3');prefTitle.textContent='Indicateurs actifs par défaut';prefSection.append(prefTitle);
-  const prefHint=document.createElement('small');prefHint.textContent='Sélection mémorisée à chaque ouverture. Les boutons du graphique restent indépendants.';prefSection.append(prefHint);
+  const prefHint=document.createElement('small');prefHint.textContent='Choisis les indicateurs au démarrage et l’état de leurs panneaux. Les commandes du graphique restent indépendantes.';prefSection.append(prefHint);
   const grid=document.createElement('div');grid.className='cqDefaultIndicatorGrid';
   const prefStatus=document.createElement('small');prefStatus.className='cqDefaultIndicatorStatus';prefStatus.setAttribute('role','status');
-  const choices=new Map();
+  const choices=new Map(),panelChoices=new Map();
   const report=()=>{prefStatus.textContent=cqSaveDefaultIndicators()?'Sélection enregistrée.':'Enregistrement local indisponible.'};
   for(const k of Object.keys(flags)){
    const label=document.createElement('label'),input=document.createElement('input'),text=document.createElement('span');
    input.type='checkbox';input.checked=!!cqDefaultIndicatorFlags[k];input.setAttribute('aria-label',k+' par défaut');text.textContent=k;
-   input.onchange=()=>{cqDefaultIndicatorFlags[k]=input.checked;report()};choices.set(k,input);label.append(input,text);grid.append(label);
+   input.onchange=()=>{cqDefaultIndicatorFlags[k]=input.checked;report()};choices.set(k,input);label.append(input,text);
+   const row=document.createElement('div');row.className='cqDefaultIndicatorRow';row.append(label);
+   if(cqPanelDefaultNames.includes(k)){
+    const state=document.createElement('select');state.add(new Option('Déplié','expanded'));state.add(new Option('Replié','collapsed'));state.value=cqDefaultPanelStates[k]?'collapsed':'expanded';
+    state.title='État du panneau '+k+' au démarrage';state.setAttribute('aria-label',state.title);
+    state.onchange=()=>{cqDefaultPanelStates[k]=state.value==='collapsed';report()};panelChoices.set(k,state);row.append(state);
+   }
+   grid.append(row);
   }
   prefSection.append(grid);
   const actions=document.createElement('div');actions.className='cqDefaultIndicatorActions';
   const capture=document.createElement('button');capture.type='button';capture.textContent='Utiliser les indicateurs actifs';
-  capture.onclick=()=>{for(const [k,cb] of choices){cqDefaultIndicatorFlags[k]=!!flags[k];cb.checked=cqDefaultIndicatorFlags[k]}report()};
+  capture.onclick=()=>{for(const [k,cb] of choices){cqDefaultIndicatorFlags[k]=!!flags[k];cb.checked=cqDefaultIndicatorFlags[k]}for(const [k,state] of panelChoices){cqDefaultPanelStates[k]=!!cqCurrentPanelStates[k];state.value=cqDefaultPanelStates[k]?'collapsed':'expanded'}report()};
   const activate=document.createElement('button');activate.type='button';activate.textContent='Appliquer maintenant';
   activate.onclick=()=>{try{cqApplyDefaultIndicators();prefStatus.textContent='Sélection appliquée.'}catch(e){prefStatus.textContent='Application impossible : '+e.message}};
   actions.append(capture,activate);prefSection.append(actions,prefStatus);d.append(prefSection);
@@ -1469,12 +1476,12 @@ function customizePanel(name,host,ch,series,labels,header){
  const wrapper=host.parentElement,collapse=document.createElement('button');collapse.type='button';collapse.className='cqPaneCollapse';header.insertBefore(collapse,header.firstChild);
  function setCollapsed(value,save=true){
   if(save&&cqFullMode()){for(const p of cqCursorPanes){if(p.ch===chart)continue;if(value&&p.host!==host&&p.host.clientHeight>0)p.host.dataset.cqCollapseHold=String(p.host.clientHeight);else delete p.host.dataset.cqCollapseHold;}}
-  pref.collapsed=!!value;wrapper.classList.toggle('cqPaneCollapsed',pref.collapsed);
+  pref.collapsed=!!value;cqCurrentPanelStates[name]=pref.collapsed;wrapper.classList.toggle('cqPaneCollapsed',pref.collapsed);
   collapse.textContent=pref.collapsed?'▸':'▾';collapse.setAttribute('aria-expanded',String(!pref.collapsed));collapse.title=(pref.collapsed?'Déplier ':'Réduire ')+name;collapse.setAttribute('aria-label',collapse.title);
   if(save)savePanelPrefs();
   if(save){cqClearCursor();requestAnimationFrame(()=>{if(!pref.collapsed&&host.clientWidth&&host.clientHeight){ch.resize(host.clientWidth,host.clientHeight);extraPanels[name]?.invalidateExtra?.()}cqSyncTimeAxes();cqApplyRange(cqLastGoodRange||chart?.timeScale().getVisibleLogicalRange());cqScheduleAlign();fold.dispatchEvent(new CustomEvent('cqfullfitrequest',{bubbles:true}))})}
  }
- collapse.onclick=e=>{e.stopPropagation();setCollapsed(!pref.collapsed)};setCollapsed(pref.collapsed===true,false);
+ collapse.onclick=e=>{e.stopPropagation();setCollapsed(!pref.collapsed)};setCollapsed(cqCurrentPanelStates[name]??(pref.collapsed===true),false);if(cursorPane)cursorPane.setDefaultCollapse=value=>{if(pref.collapsed!==!!value)setCollapsed(!!value)};
  ch.applyOptions({handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,axisPressedMouseMove:true,axisDoubleClickReset:true}});
  host.addEventListener('wheel',e=>{e.preventDefault()},{passive:false});
 }
@@ -2125,12 +2132,18 @@ async function load(mode){if(busy)return;busy=true;buttons();for(let b of $('tra
 // Startup visibility profile is independent of the temporary chart buttons.
 const cqDefaultIndicatorKey='cqTradeDefaultIndicatorsV1';
 let cqDefaultIndicatorFlags={...flags};
+const cqPanelDefaultNames=['RSI 14','MFI','MACD','Sto RSI','Cipher','Cipher Div Validator','WaveTrend Anomaly'];
+const cqDefaultPanelKey='cqTradeDefaultPanelStatesV1';
+const cqDefaultPanelStates=Object.fromEntries(cqPanelDefaultNames.map(k=>[k,panelPrefs[k]?.collapsed===true]));
 try{const saved=JSON.parse(localStorage.getItem(cqDefaultIndicatorKey)||'null');if(saved&&typeof saved==='object'){for(const k of Object.keys(flags))if(typeof saved[k]==='boolean')cqDefaultIndicatorFlags[k]=saved[k]}}catch{}
+try{const saved=JSON.parse(localStorage.getItem(cqDefaultPanelKey)||'null');if(saved&&typeof saved==='object'){for(const k of cqPanelDefaultNames)if(typeof saved[k]==='boolean')cqDefaultPanelStates[k]=saved[k]}}catch{}
+const cqCurrentPanelStates={...cqDefaultPanelStates};
 Object.assign(flags,cqDefaultIndicatorFlags);
-function cqSaveDefaultIndicators(){try{localStorage.setItem(cqDefaultIndicatorKey,JSON.stringify(cqDefaultIndicatorFlags));return true}catch{return false}}
+function cqSaveDefaultIndicators(){try{localStorage.setItem(cqDefaultIndicatorKey,JSON.stringify(cqDefaultIndicatorFlags));localStorage.setItem(cqDefaultPanelKey,JSON.stringify(cqDefaultPanelStates));return true}catch{return false}}
 function cqApplyDefaultIndicators(){
  const volumeChanged=flags.Volume!==cqDefaultIndicatorFlags.Volume;
- Object.assign(flags,cqDefaultIndicatorFlags);buttons();if(!chart)return;
+ Object.assign(flags,cqDefaultIndicatorFlags);Object.assign(cqCurrentPanelStates,cqDefaultPanelStates);buttons();if(!chart)return;
+ for(const p of cqCursorPanes){if(p.name&&Object.hasOwn(cqDefaultPanelStates,p.name))p.setDefaultCollapse?.(cqDefaultPanelStates[p.name])}
  if(volumeChanged)resetWheelPrice();
  render();cqScheduleAlign();fold.dispatchEvent(new CustomEvent('cqfullfitrequest',{bubbles:true}));
  if(units[tf][0]<86400&&shown.length<750&&!busy&&(flags[fusionName]||flags.Cipher||cqExtraNames.some(k=>flags[k])))load('fusionHistory');
@@ -2490,4 +2503,11 @@ if(current())schedule();
 #tradeCurveDialog .cqDefaultIndicatorActions{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
 #tradeCurveDialog .cqDefaultIndicatorActions button{font-size:12px;padding:5px 8px}
 #tradeCurveDialog .cqDefaultIndicatorStatus{display:block;min-height:1em;color:#87d2b5}
+</style>
+
+<style>
+#tradeCurveDialog .cqDefaultIndicatorGrid{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:5px 12px}
+#tradeCurveDialog .cqDefaultIndicatorRow{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;min-height:27px}
+#tradeCurveDialog .cqDefaultIndicatorRow label{flex:1;min-width:0}
+#tradeCurveDialog .cqDefaultIndicatorRow select{width:80px!important;min-width:80px!important;max-width:80px!important;font-size:12px!important;min-height:25px!important;height:25px!important;padding:2px 4px!important;flex:0 0 80px}
 </style>
