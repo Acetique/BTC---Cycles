@@ -1294,32 +1294,46 @@ function cqCursorAtPointer(p,e){
  cqCursorSource=p;cqCursorTime=hit.row.time;cqScheduleCursor();
 }
 function cqScheduleCursor(){if(!cqCursorFrame)cqCursorFrame=requestAnimationFrame(()=>{cqCursorFrame=0;cqPaintCursor()})}
+window.addEventListener('scroll',cqScheduleCursor,{capture:true,passive:true});window.addEventListener('resize',cqScheduleCursor,{passive:true});document.addEventListener('fullscreenchange',cqScheduleCursor);
+// The lower cursor is a visual layer independent of native series and their data.
 function cqPaintCursor(){
  if(cqCursorSync||!chart||tradeRendering)return;
  const hit=cqCursorRow(cqCursorTime,NaN),main=cqCursorPanes.find(p=>p.ch===chart);
- if(!hit||!main){for(const p of cqCursorPanes){p.line.style.display='none';if(p.tags)p.tags.hidden=true}return}
+ const hide=()=>{for(const p of cqCursorPanes){p.line.style.display='none';if(p.tags)p.tags.hidden=true}};
+ if(!hit||!main){hide();return}
  const ts=chart.timeScale();let x=ts.timeToCoordinate(hit.row.time);if(!Number.isFinite(x))x=ts.logicalToCoordinate(hit.i);
- if(!Number.isFinite(x)||x<0||x>=ts.width())return;
- const labelKey=[hit.row.time,hit.row.close,x,main.host.clientWidth,main.host.clientHeight].join('|');if(labelKey!==cqCursorLabelKey)cqCursorPrimitiveDrawn=false;
+ if(!Number.isFinite(x)||x<0||x>=ts.width()){hide();return}
  const rect=main.host.getBoundingClientRect(),globalX=rect.left+x*(rect.width/main.host.clientWidth||1);
+ const labelKey=[hit.row.time,hit.row.close,x,main.host.clientWidth,main.host.clientHeight].join('|');if(labelKey!==cqCursorLabelKey)cqCursorPrimitiveDrawn=false;
+ // Draw all the lower segments first, with one viewport X and no series lookup.
+ // The layer is inside the fullscreen element but outside the canvases and their clipping.
+ for(const p of cqCursorPanes){
+  const pr=p.host.getBoundingClientRect();
+  if(!p.host.getClientRects().length||!p.host.clientWidth||!p.host.clientHeight||!pr.width||!pr.height){p.line.style.display='none';continue}
+  const dy=pr.height/p.host.clientHeight||1,axisH=Number(p.ch.timeScale().height?.())||0;
+  const top=Math.max(0,pr.top),bottom=Math.min(window.innerHeight,pr.bottom-axisH*dy);
+  if(globalX<pr.left||globalX>=pr.right||bottom<=top){p.line.style.display='none';continue}
+  if(p===main&&cqCursorSource===main){p.line.style.display='none'}else{
+   p.line.style.left=Math.round(globalX)+'px';p.line.style.top=top+'px';p.line.style.height=(bottom-top)+'px';p.line.style.display='block';
+  }
+ }
  cqCursorSync=true;try{
   for(const p of cqCursorPanes){
    if(!p.host.getClientRects().length||!p.host.clientWidth)continue;
-   const pr=p.host.getBoundingClientRect(),local=(globalX-pr.left)/(pr.width/p.host.clientWidth||1),h=Math.max(0,p.host.clientHeight-p.ch.timeScale().height());
-   if(local<0||local>=p.ch.timeScale().width()||h<=0)continue;
-   const follower=p!==cqCursorSource;if(p.cursorFollower!==follower){p.cursorFollower=follower;p.ch.applyOptions({crosshair:{horzLine:{visible:!follower,labelVisible:!follower}}})}
-   if(follower){
-    const val=cqCursorSeriesValue(p,hit),key=[hit.row.time,p.host.clientWidth,p.host.clientHeight,p.ch.timeScale().getVisibleLogicalRange()?.from,p.ch.timeScale().getVisibleLogicalRange()?.to].join('|');
-    if(val&&typeof p.ch.setCrosshairPosition==='function'){if(p.cursorBroadcastKey!==key){try{p.ch.setCrosshairPosition(val.price,hit.row.time,val.series);p.cursorBroadcastKey=key;p.line.style.display='none'}catch{p.line.style.display='block'}}}
-    else p.line.style.display='block';
-    if(p.line.style.display==='block'){p.line.style.left=local+'px';p.line.style.height=h+'px'}
-   }else{p.cursorBroadcastKey='';p.line.style.display='none'}
-   if(p.tags){const show=p===main&&Number.isFinite(hit.row.close)&&(!cqCursorPrimitiveDrawn||cqCursorPrimitiveFailed);p.tags.hidden=!show;if(show){const t=cqCursorText(hit.row);if(p.tags.textContent!==t){const badge=document.createElement('span');badge.textContent=t;badge.style.background='#f5ad35';p.tags.replaceChildren(badge)}p.tags.style.left=Math.max(0,Math.min(p.ch.timeScale().width()-(p.tags.offsetWidth||125)-3,local+8))+'px'}}
+   const follower=p!==cqCursorSource;
+   // Native horizontal cursor stays only on the chart being manipulated.
+   if(p.cursorFollower!==follower){p.cursorFollower=follower;try{p.ch.applyOptions({crosshair:{horzLine:{visible:!follower,labelVisible:!follower}}})}catch{}}
+   // No setCrosshairPosition on lower panels: their vertical cursor is guaranteed by the visual layer.
+   if(p===main&&follower){
+    const key=[hit.row.time,p.host.clientWidth,p.host.clientHeight,ts.getVisibleLogicalRange()?.from,ts.getVisibleLogicalRange()?.to].join('|');
+    if(p.cursorBroadcastKey!==key){try{p.ch.setCrosshairPosition?.(hit.row.close,hit.row.time,candle);p.cursorBroadcastKey=key}catch{}}
+   }else p.cursorBroadcastKey='';
+   if(p.tags){const show=p===main&&Number.isFinite(hit.row.close)&&(!cqCursorPrimitiveDrawn||cqCursorPrimitiveFailed);p.tags.hidden=!show;if(show){const t=cqCursorText(hit.row);if(p.tags.textContent!==t){const badge=document.createElement('span');badge.textContent=t;badge.style.background='#f5ad35';p.tags.replaceChildren(badge)}p.tags.style.left=Math.max(0,Math.min(ts.width()-(p.tags.offsetWidth||125)-3,x+8))+'px'}}
   }
  }finally{cqCursorSync=false}
  if(labelKey!==cqCursorLabelKey){cqCursorLabelKey=labelKey;cqCursorPrimitiveUpdate?.()}
 }
-function cqRegisterCursor(ch,host){if(cqCursorPanes.some(p=>p.ch===ch))return;if(getComputedStyle(host).position==='static')host.style.position='relative';const line=document.createElement('div');line.setAttribute('aria-hidden','true');line.style.cssText='position:absolute;top:0;width:0;border-left:1px dashed #a9c6db;pointer-events:none;z-index:40;display:none';host.append(line);const tags=document.createElement('div');tags.className='cqTradeCursorTags';tags.hidden=true;host.append(tags);const p={ch,host,line,tags};cqCursorPanes.push(p);ch.applyOptions({rightPriceScale:{minimumWidth:112},crosshair:{mode:0,vertLine:{visible:true,color:'#a9c6db',width:1,style:2,labelVisible:false,labelBackgroundColor:'#52677d'},horzLine:{visible:true,labelVisible:true,labelBackgroundColor:ch===chart?'#b77918':'#52677d'}}});if(ch===chart)cqInstallCursorPrimitive();ch.subscribeCrosshairMove(e=>{if(cqCursorSync||tradeRendering||p.cursorFollower&&cqCursorSource!==p)return;if(e.time!==undefined&&e.time!==null||Number.isFinite(e.logical)){const row=cqCursorRow(e.time,e.logical);if(row){cqCursorSource=p;cqCursorTime=row.row.time;cqScheduleCursor()}}});host.addEventListener('pointermove',e=>cqCursorAtPointer(p,e),{capture:true,passive:true});host.addEventListener('mousemove',e=>cqCursorAtPointer(p,e),{capture:true,passive:true});host.addEventListener('pointerleave',()=>{if(cqCursorSource===p)cqClearCursor()});host.addEventListener('pointercancel',()=>{if(cqCursorSource===p)cqClearCursor()});ch.timeScale().subscribeVisibleLogicalRangeChange(r=>{cqScheduleAlign();cqQueueRange(ch,r)});for(const ev of ['pointerdown','wheel','touchstart'])host.addEventListener(ev,()=>cqRangeIntent(ch),{capture:true,passive:true});host.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')cqRangeIntent(ch)},{capture:true,passive:true});if(ch!==chart){ch.priceScale('right').applyOptions({autoScale:true,scaleMargins:{top:.055,bottom:.055}});host.addEventListener('wheel',tradeMarkView,{capture:true,passive:true});host.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')tradeMarkView(e)},{capture:true,passive:true});host.addEventListener('dblclick',()=>{if(p.autoHold){p.autoHold=null;for(const line of p.series||[])line.applyOptions({autoscaleInfoProvider:original=>original()});ch.priceScale('right').applyOptions({autoScale:true,scaleMargins:{top:.055,bottom:.055}})}})}new ResizeObserver(cqScheduleAlign).observe(host);cqScheduleAlign();}
+function cqRegisterCursor(ch,host){if(cqCursorPanes.some(p=>p.ch===ch))return;if(getComputedStyle(host).position==='static')host.style.position='relative';const line=document.createElement('span');line.className='cqSharedVerticalCursor';line.setAttribute('aria-hidden','true');line.style.cssText='position:fixed;top:0;left:0;width:2px;max-width:2px;height:0;background:repeating-linear-gradient(to bottom,#bfd6e8 0px,#bfd6e8 4px,transparent 4px,transparent 7px);pointer-events:none;z-index:10000;display:none;margin:0;padding:0;border:0';fold.append(line);const tags=document.createElement('div');tags.className='cqTradeCursorTags';tags.hidden=true;host.append(tags);const p={ch,host,line,tags};cqCursorPanes.push(p);ch.applyOptions({rightPriceScale:{minimumWidth:112},crosshair:{mode:0,vertLine:{visible:ch===chart,color:'#a9c6db',width:1,style:2,labelVisible:false,labelBackgroundColor:'#52677d'},horzLine:{visible:true,labelVisible:true,labelBackgroundColor:ch===chart?'#b77918':'#52677d'}}});if(ch===chart)cqInstallCursorPrimitive();ch.subscribeCrosshairMove(e=>{if(cqCursorSync||tradeRendering||p.cursorFollower&&cqCursorSource!==p)return;if(e.time!==undefined&&e.time!==null||Number.isFinite(e.logical)){const row=cqCursorRow(e.time,e.logical);if(row){cqCursorSource=p;cqCursorTime=row.row.time;cqScheduleCursor()}}});host.addEventListener('pointermove',e=>cqCursorAtPointer(p,e),{capture:true,passive:true});host.addEventListener('mousemove',e=>cqCursorAtPointer(p,e),{capture:true,passive:true});host.addEventListener('pointerleave',()=>{if(cqCursorSource===p)cqClearCursor()});host.addEventListener('pointercancel',()=>{if(cqCursorSource===p)cqClearCursor()});ch.timeScale().subscribeVisibleLogicalRangeChange(r=>{cqScheduleAlign();cqQueueRange(ch,r)});for(const ev of ['pointerdown','wheel','touchstart'])host.addEventListener(ev,()=>cqRangeIntent(ch),{capture:true,passive:true});host.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')cqRangeIntent(ch)},{capture:true,passive:true});if(ch!==chart){ch.priceScale('right').applyOptions({autoScale:true,scaleMargins:{top:.055,bottom:.055}});host.addEventListener('wheel',tradeMarkView,{capture:true,passive:true});host.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')tradeMarkView(e)},{capture:true,passive:true});host.addEventListener('dblclick',()=>{if(p.autoHold){p.autoHold=null;for(const line of p.series||[])line.applyOptions({autoscaleInfoProvider:original=>original()});ch.priceScale('right').applyOptions({autoScale:true,scaleMargins:{top:.055,bottom:.055}})}})}new ResizeObserver(cqScheduleAlign).observe(host);cqScheduleAlign();}
 
 const cqLineStyles=['Continue','Pointillée','Tirets'];
 function cqLineStyleCode(value){if(typeof value==='number')return value>=0&&value<=2&&Number.isInteger(value)?value:0;const i=cqLineStyles.indexOf(value);return i<0?0:i}
@@ -2155,6 +2169,7 @@ button.cqFullButton,button#tradeFull{background:#16834b!important;border-color:#
 .cqHistoricalDialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 .cqHistoricalDialog footer button{min-height:32px;padding:6px 12px}
 @media(max-width:430px){.cqHistoricalDialog .cqStyleRow{grid-template-columns:minmax(70px,1fr) 34px 55px 90px;gap:4px;font-size:11px}.cqHistoricalDialog input[type=color]{width:32px}.cqHistoricalDialog select{font-size:12px}}
+.cqSharedVerticalCursor{position:fixed!important;pointer-events:none!important;max-width:2px!important;min-width:0!important;flex:none!important;box-sizing:border-box!important;z-index:10000!important}
 .cqTradeCursorTags{position:absolute;top:5px;z-index:42;display:flex;flex-direction:column;align-items:flex-start;gap:2px;pointer-events:none;max-height:78%;max-width:220px;overflow:hidden}
 .cqTradeCursorTags[hidden]{display:none!important}.cqTradeCursorTags span{font:bold 11px system-ui;color:#101827;border-radius:2px;padding:2px 5px;white-space:nowrap}
 #customRiskFold .customSettings{gap:4px!important;margin:2px 0!important}#customRiskFold .customSettings label{font-size:12px!important;gap:4px!important}
