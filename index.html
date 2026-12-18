@@ -1280,12 +1280,20 @@ function cqCursorRow(time,logical){
  if(Number.isFinite(logical)){const i=Math.round(logical);if(i>=0&&i<shown.length)return {row:shown[i],i}}
  return null;
 }
-function cqCursorText(row){return 'BTC '+row.close.toLocaleString('fr-CA',{minimumFractionDigits:2,maximumFractionDigits:2})+' $ US'}
+function cqCursorDateTime(row){
+ const d=new Date(row.time*1000);
+ if(!Number.isFinite(d.getTime()))return '';
+ // Keep dates aligned with the existing chart axis: intraday Eastern time;
+ // daily/weekly/monthly candles retain their UTC opening timestamp.
+ if(units[tf][0]<86400)return nyDate(d)+' '+nyTime(d)+' HE';
+ return d.toISOString().slice(0,10)+' '+d.toISOString().slice(11,16)+' UTC';
+}
+function cqCursorText(row){return 'BTC '+row.close.toLocaleString('fr-CA',{minimumFractionDigits:2,maximumFractionDigits:2})+' $ US\n'+cqCursorDateTime(row)}
 function cqInstallCursorPrimitive(){
  if(cqCursorPrimitive||cqCursorPrimitiveFailed||typeof candle?.attachPrimitive!=='function')return;
  const renderer={draw(target){try{const hit=cqCursorRow(cqCursorTime,NaN);if(!hit||!Number.isFinite(hit.row.close))return;target.useMediaCoordinateSpace(({context:ctx,mediaSize})=>{
   const x=chart.timeScale().timeToCoordinate(hit.row.time);if(!Number.isFinite(x)||x<0||x>mediaSize.width)return;
-  ctx.save();try{ctx.font='bold 12px system-ui';ctx.textBaseline='middle';ctx.textAlign='left';const t=cqCursorText(hit.row),w=ctx.measureText(t).width+14,l=Math.max(2,Math.min(mediaSize.width-w-2,x+8));ctx.fillStyle='#f5ad35';ctx.fillRect(l,4,w,22);ctx.fillStyle='#101827';ctx.fillText(t,l+7,15);cqCursorPrimitiveDrawn=true;const p=cqCursorPanes.find(p=>p.ch===chart);if(p?.tags)p.tags.hidden=true}finally{ctx.restore()}
+  ctx.save();try{ctx.font='bold 12px system-ui';ctx.textBaseline='middle';ctx.textAlign='left';const [price,stamp]=cqCursorText(hit.row).split('\n'),w=Math.min(mediaSize.width-4,Math.max(ctx.measureText(price).width,ctx.measureText(stamp).width)+14),l=Math.max(2,Math.min(mediaSize.width-w-2,x+8));if(w<=0)return;ctx.fillStyle='#f5ad35';ctx.fillRect(l,4,w,38);ctx.fillStyle='#101827';ctx.fillText(price,l+7,15,Math.max(1,w-14));ctx.fillText(stamp,l+7,30,Math.max(1,w-14));cqCursorPrimitiveDrawn=true;const p=cqCursorPanes.find(p=>p.ch===chart);if(p?.tags)p.tags.hidden=true}finally{ctx.restore()}
  })}catch(e){cqCursorPrimitiveFailed=true;cqCursorPrimitiveDrawn=false;console.warn('Étiquette du curseur : mode de secours',e)}}},view={zOrder:()=>'top',renderer:()=>renderer};
  try{cqCursorPrimitive={attached(p){cqCursorPrimitiveUpdate=p.requestUpdate},detached(){cqCursorPrimitiveUpdate=null},paneViews:()=>[view]};candle.attachPrimitive(cqCursorPrimitive)}catch(e){cqCursorPrimitiveFailed=true;cqCursorPrimitive=null}
 }
@@ -2438,3 +2446,5 @@ if(current())schedule();
 #tradeFold .cqTradeBottomTools button:hover{background:#28465a;color:#e7eef7;border-color:#73baca}
 #tradeFold .cqTradeBottomTools button:focus-visible{outline:2px solid #73d6e4;outline-offset:2px}
 </style>
+
+<style>#tradeFold .cqTradeCursorTags span{white-space:pre-line!important;line-height:1.3!important}</style>
