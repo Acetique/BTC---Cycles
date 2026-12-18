@@ -1149,7 +1149,7 @@ function init(){if(chart)return;let L=window.LightweightCharts;let opts={layout:
 const extraPanels={}, extraOverlays={};
 // Curseur temporel partagé entre tous les panneaux.
 const cqCursorPanes=[];let cqCursorTime=null,cqCursorSource=null;
-let cqAlignFrame=0;
+let cqAlignFrame=0,cqAlignSyncKey='';
 // One synchronized time range. Only the chart being manipulated can lead.
 // Data updates and resizes never take the time range from an inactive pane.
 let cqRangeLeader=null,cqRangeUntil=0,cqRangeFrame=0,cqRangePending=null,cqLastGoodRange=null;
@@ -1158,7 +1158,7 @@ function cqRangeClamp(r,n=shown.length){
  const span=Math.max(1,Math.min(r.to-r.from,n+Math.max(12,Math.ceil(n*.12)))),keep=Math.min(n,Math.max(1,Math.min(12,Math.floor(span*.2))));
  const from=Math.max(keep-span-1,Math.min(n-keep,r.from));return {from,to:from+span};
 }
-function cqRangeEqual(a,b){return a&&b&&Math.abs(a.from-b.from)<.025&&Math.abs(a.to-b.to)<.025}
+function cqRangeEqual(a,b){return a&&b&&Math.abs(a.from-b.from)<.001&&Math.abs(a.to-b.to)<.001}
 function cqActivePanes(){return cqCursorPanes.filter(p=>p.host.getClientRects().length&&p.host.clientWidth>0&&p.host.clientHeight>0)}
 function cqCheckPriceView(r){
  if(!wheelPriceRange&&!tradeAutoHold||!r||!shown.length)return;
@@ -1169,10 +1169,12 @@ function cqCheckPriceView(r){
 }
 function cqApplyRange(r,source=null,checkPrice=false){
  const safe=cqRangeClamp(r);if(!safe||!chart)return;
- const previous=cqLastGoodRange;cqLastGoodRange=safe;
- const was=sync;sync=true;
- try{for(const p of cqActivePanes()){const ts=p.ch.timeScale();if(!cqRangeEqual(ts.getVisibleLogicalRange(),safe))ts.setVisibleLogicalRange(safe)}
- if(checkPrice&&!cqRangeEqual(previous,safe))cqCheckPriceView(safe);
+ const previous=cqLastGoodRange,was=sync;sync=true;
+ try{
+  const master=chart.timeScale();if(!cqRangeEqual(master.getVisibleLogicalRange(),safe))master.setVisibleLogicalRange(safe);
+  const actual=master.getVisibleLogicalRange()||safe;cqLastGoodRange=actual;
+  for(const p of cqActivePanes()){if(p.ch===chart)continue;const ts=p.ch.timeScale();if(!cqRangeEqual(ts.getVisibleLogicalRange(),actual))ts.setVisibleLogicalRange(actual)}
+  if(checkPrice&&!cqRangeEqual(previous,actual))cqCheckPriceView(actual);
  }finally{sync=was}
 }
 function cqQueueRange(ch,r){
@@ -1241,7 +1243,19 @@ function cqInstallPaneZoom(p,header){
 }
 
 fold.addEventListener('cqfullscreenfitted',()=>{if(chart&&!tradeRendering){cqSyncTimeAxes();const r=cqLastGoodRange||chart.timeScale().getVisibleLogicalRange();cqApplyRange(r);cqScheduleAlign()}});
-function cqAlignPanes(){cqAlignFrame=0;const panes=cqCursorPanes.filter(p=>p.host.getClientRects().length&&p.host.clientWidth>0);if(!panes.length)return;const width=Math.min(200,Math.max(112,...panes.map(p=>p.ch.priceScale('right').width())));for(const p of panes){if(p.scaleWidth!==width){p.scaleWidth=width;p.ch.applyOptions({rightPriceScale:{minimumWidth:width}})}}cqPaintCursor();}
+function cqRestoreNormalPaneSizes(){
+ if(cqFullMode())return;
+ const view=cqLastGoodRange||chart?.timeScale().getVisibleLogicalRange();
+ const apply=()=>{if(cqFullMode()||!chart)return;const was=sync;sync=true;try{
+ for(const p of cqCursorPanes){if(p.ch!==chart){const pref=panelPrefs[p.name];const normal=Math.max(48,Math.min(900,Number(pref?.height)||Number(p.host.dataset.cqPreferredHeight)||90));p.host.dataset.cqPreferredHeight=String(normal);p.host.style.setProperty('--cq-normal-pane-height',normal+'px');p.host.style.removeProperty('--cq-panel-height');for(const prop of ['height','min-height','max-height','flex'])p.host.style.removeProperty(prop);}
+ if(p.host.clientWidth>0&&p.host.clientHeight>0&&p.host.getClientRects().length){if(p.ch===chart){p.ch.resize(p.host.clientWidth,p.host.clientHeight)}else{p.ch.applyOptions({autoSize:false});p.ch.resize(p.host.clientWidth,p.host.clientHeight)}}}
+ cqSyncTimeAxes();cqApplyRange(cqLastGoodRange||view);cqScheduleAlign();
+ }finally{sync=was}};
+ // Browser fullscreen transition and ResizeObserver may complete in different frames.
+ apply();requestAnimationFrame(()=>requestAnimationFrame(apply));setTimeout(apply,130);
+}
+fold.addEventListener('cqfullscreenrestored',cqRestoreNormalPaneSizes);
+function cqAlignPanes(){cqAlignFrame=0;const panes=cqCursorPanes.filter(p=>p.host.getClientRects().length&&p.host.clientWidth>0);if(!panes.length)return;const width=Math.min(200,Math.max(112,...panes.map(p=>p.ch.priceScale('right').width())));for(const p of panes){if(p.scaleWidth!==width){p.scaleWidth=width;p.ch.applyOptions({rightPriceScale:{minimumWidth:width}})}}if(chart&&!sync&&!tradeRendering&&!cqRangePending&&!cqRangeFrame&&(!cqRangeLeader||cqRangeLeader===chart||performance.now()>cqRangeUntil)){const main=chart.timeScale().getVisibleLogicalRange(),key=main?[main.from,main.to,...panes.map(p=>p.host.clientWidth+':'+p.ch.timeScale().width())].join('|'):'';if(main&&key!==cqAlignSyncKey&&panes.some(p=>p.ch!==chart&&!cqRangeEqual(p.ch.timeScale().getVisibleLogicalRange(),main))){cqAlignSyncKey=key;cqApplyRange(main)}}cqPaintCursor();}
 function cqScheduleAlign(){if(!cqAlignFrame)cqAlignFrame=requestAnimationFrame(cqAlignPanes);}
 function cqPaintCursor(){const source=cqCursorSource;const x=source&&cqCursorTime!==null?source.ch.timeScale().timeToCoordinate(cqCursorTime):null;const globalX=x===null?null:source.host.getBoundingClientRect().left+x*(source.host.getBoundingClientRect().width/source.host.clientWidth||1);for(const p of cqCursorPanes){const local=globalX===null?null:(globalX-p.host.getBoundingClientRect().left)/(p.host.getBoundingClientRect().width/p.host.clientWidth||1);const visible=p.host.getClientRects().length&&local!==null&&Number.isFinite(local)&&local>=0&&local<p.ch.timeScale().width();p.line.style.display=visible?'block':'none';if(p.tags){p.tags.hidden=!visible||p.ch!==chart;if(visible&&p.ch===chart){const index=p.ch.timeScale().coordinateToLogical(local),list=[candle];const values=[];for(const series of list){if(series.options?.().visible===false)continue;let d=p===source?p.cursorData?.get(series):null;if(!d&&Number.isFinite(index))d=series.dataByIndex?.(Math.round(index));let v=d?.close??d?.value;if(!Number.isFinite(v))continue;const color=series===candle?'#f5ad35':d?.color||series.options?.().color||'#e7eef7';values.push([series===candle?'BTC '+v.toLocaleString('fr-CA',{minimumFractionDigits:2,maximumFractionDigits:2})+' $ US':cqShortNum(v),color])}p.tags.replaceChildren(...values.map(([v,col])=>{const x=document.createElement('span');x.textContent=v;x.style.background=col;const rgb=/^#([0-9a-f]{6})$/i.exec(col);if(rgb&&parseInt(rgb[1].slice(0,2),16)*.299+parseInt(rgb[1].slice(2,4),16)*.587+parseInt(rgb[1].slice(4,6),16)*.114<145)x.style.color='#ffffff';return x}));p.tags.style.left=Math.max(0,Math.min(p.host.clientWidth-p.tags.offsetWidth-5,local+8))+'px'}}if(visible){p.line.style.left=Math.round(local)+'px';p.line.style.height=Math.max(0,p.host.clientHeight-p.ch.timeScale().height())+'px';}}}
 function cqRegisterCursor(ch,host){if(cqCursorPanes.some(p=>p.ch===ch))return;if(getComputedStyle(host).position==='static')host.style.position='relative';const line=document.createElement('div');line.setAttribute('aria-hidden','true');line.style.cssText='position:absolute;top:0;width:0;border-left:1px dashed #94a3b8;pointer-events:none;z-index:20;display:none';host.append(line);const tags=document.createElement('div');tags.className='cqTradeCursorTags';tags.hidden=true;host.append(tags);const p={ch,host,line,tags};cqCursorPanes.push(p);ch.applyOptions({rightPriceScale:{minimumWidth:112},crosshair:{mode:0,vertLine:{visible:true,color:'transparent',style:2,labelVisible:true,labelBackgroundColor:'#52677d'},horzLine:{visible:true,labelVisible:true,labelBackgroundColor:ch===chart?'#b77918':'#52677d'}}});ch.subscribeCrosshairMove(e=>{cqCursorSource=p;cqCursorTime=e.time??null;p.cursorData=e.seriesData;cqPaintCursor();cqScheduleAlign()});host.addEventListener('pointerleave',()=>{if(cqCursorSource===p){cqCursorTime=null;cqCursorSource=null;cqPaintCursor()}});ch.timeScale().subscribeVisibleLogicalRangeChange(r=>{cqScheduleAlign();cqQueueRange(ch,r)});for(const ev of ['pointerdown','wheel','touchstart'])host.addEventListener(ev,()=>cqRangeIntent(ch),{capture:true,passive:true});host.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')cqRangeIntent(ch)},{capture:true,passive:true});if(ch!==chart){ch.priceScale('right').applyOptions({autoScale:true,scaleMargins:{top:.055,bottom:.055}});host.addEventListener('wheel',tradeMarkView,{capture:true,passive:true});host.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')tradeMarkView(e)},{capture:true,passive:true});host.addEventListener('dblclick',()=>{if(p.autoHold){p.autoHold=null;for(const line of p.series||[])line.applyOptions({autoscaleInfoProvider:original=>original()});ch.priceScale('right').applyOptions({autoScale:true,scaleMargins:{top:.055,bottom:.055}})}})}new ResizeObserver(cqScheduleAlign).observe(host);cqScheduleAlign();}
@@ -1307,7 +1321,18 @@ function savePanelPrefs(){try{localStorage.setItem(panelPrefsKey,JSON.stringify(
 function customizePanel(name,host,ch,series,labels,header){
  const defaultHeight=parseFloat(host.style.height)||host.clientHeight||90;const resetStyles=[];
  const pref=panelPrefs[name]||(panelPrefs[name]={height:defaultHeight,styles:{}});pref.styles ||= {};
- cqRegisterCursor(ch,host);const cursorPane=cqCursorPanes.find(p=>p.ch===ch);if(cursorPane){cursorPane.series=series;cursorPane.name=name;}if(series[0])ch.applyOptions({crosshair:{horzLine:{labelVisible:true,labelBackgroundColor:series[0].options().color||'#52677d'}}});host.classList.add('cqAdjustablePane');function height(v,mode='auto'){const full=mode==='auto'&&cqFullMode();if(full){pref.fullHeight=Math.max(48,Math.min(900,Math.round(v)));host.dataset.cqFullHeight=String(pref.fullHeight);fold.dataset.cqResizePriority=name;}else{pref.height=Math.max(65,Math.min(900,Math.round(v)));host.dataset.cqPreferredHeight=String(pref.height);if(mode==='reset'){delete pref.fullHeight;delete host.dataset.cqFullHeight;}else if(Number.isFinite(pref.fullHeight))host.dataset.cqFullHeight=String(pref.fullHeight);const size='var(--cq-panel-height, '+pref.height+'px)';for(const prop of ['height','min-height','max-height'])host.style.setProperty(prop,size,'important');host.style.setProperty('flex','0 0 '+size,'important');}if(host.clientWidth>0&&host.clientHeight>0){ch.applyOptions({autoSize:false});ch.resize(host.clientWidth,host.clientHeight);}if(cqFullMode())fold.dispatchEvent(new CustomEvent('cqfullfitrequest',{bubbles:true}));}height(pref.height||defaultHeight,'normal');const paneObserver=new ResizeObserver(()=>{if(host.clientWidth>0&&host.clientHeight>0){ch.applyOptions({autoSize:false});ch.resize(host.clientWidth,host.clientHeight);}});paneObserver.observe(host);
+ cqRegisterCursor(ch,host);const cursorPane=cqCursorPanes.find(p=>p.ch===ch);if(cursorPane){cursorPane.series=series;cursorPane.name=name;}if(series[0])ch.applyOptions({crosshair:{horzLine:{labelVisible:true,labelBackgroundColor:series[0].options().color||'#52677d'}}});host.classList.add('cqAdjustablePane');function height(v,mode='auto'){const full=cqFullMode(),value=Math.max(48,Math.min(900,Math.round(Number(v)||defaultHeight)));
+ // Only the manual preference survives a mode change, not the temporary fitted height.
+ pref.height=value;host.dataset.cqPreferredHeight=String(value);host.style.setProperty('--cq-normal-pane-height',value+'px');
+ // Legacy inline dimensions must not override the mode-specific CSS.
+ for(const prop of ['height','min-height','max-height','flex'])host.style.removeProperty(prop);
+ if(mode==='reset'){delete pref.fullHeight;delete host.dataset.cqFullHeight;host.style.removeProperty('--cq-panel-height');}
+ else if(mode==='auto'){pref.fullHeight=value;host.dataset.cqFullHeight=String(value);if(full)fold.dataset.cqResizePriority=name;}
+ else if(Number.isFinite(pref.fullHeight))host.dataset.cqFullHeight=String(pref.fullHeight);
+ if(!full)host.style.removeProperty('--cq-panel-height');
+ if(host.clientWidth>0&&host.clientHeight>0){ch.applyOptions({autoSize:false});ch.resize(host.clientWidth,host.clientHeight);}
+ if(full)fold.dispatchEvent(new CustomEvent('cqfullfitrequest',{bubbles:true}));
+ }height(pref.height||defaultHeight,'normal');const paneObserver=new ResizeObserver(()=>{if(host.clientWidth>0&&host.clientHeight>0){ch.applyOptions({autoSize:false});ch.resize(host.clientWidth,host.clientHeight);}});paneObserver.observe(host);
  const tools=document.createElement('div');tools.className='cqPaneStyles';
  const dlg=document.createElement('dialog');dlg.className='cqIndicatorDialog';dlg.setAttribute('aria-label','Paramètres '+name);
  const title=document.createElement('div');title.className='cqDialogTitle';title.textContent=name+' — Paramètres';const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Fermer');close.onclick=()=>dlg.close();title.append(close);
@@ -1870,18 +1895,27 @@ function cqExtraSettings(cp,name){
  }
  const note=document.createElement('small');note.textContent=name===cqWTName?'MTF : bougies clôturées, N/D si l’historique Coinbase requis manque. Le score ne reçoit pas de bonus MTF sans deux directions concordantes.':'Les verdicts sont affichés au pivot, après le délai de confirmation du pivot.';box.append(note);cp.settingsHost.append(box);cp.settings=box;cp.resetInputs=()=>{f=cqExtraDefaults(name);for(const [k,input] of controls){if(input.type==='checkbox')input.checked=f[k];else input.value=f[k]}try{localStorage.setItem('cqNewPine_'+name,JSON.stringify(f))}catch{}};
 }
+function cqMasterTimeline(cp){
+ const master=chart?.timeScale();if(!master||!plot.clientWidth||!cp.host.clientWidth)return null;
+ const r=master.getVisibleLogicalRange();if(!r||!Number.isFinite(r.from+r.to))return null;
+ const mainRect=plot.getBoundingClientRect(),paneRect=cp.host.getBoundingClientRect(),mainScale=mainRect.width/plot.clientWidth||1,paneScale=paneRect.width/cp.host.clientWidth||1;
+ const map=x=>Number.isFinite(x)?(mainRect.left+x*mainScale-paneRect.left)/paneScale:null;
+ const x0=master.logicalToCoordinate(r.from),x1=master.logicalToCoordinate(r.from+1);
+ const spacing=Number.isFinite(x0)&&Number.isFinite(x1)?Math.abs(map(x1)-map(x0)):Math.max(1,master.width()/(r.to-r.from));
+ return {range:r,spacing,master,width:master.width(),x:t=>map(master.timeToCoordinate(t)),right:map(master.width()),origin:map(0),scale:mainScale/paneScale};
+}
 function cqExtraInstall(cp){
  if(cp.extraCanvas)return;const cv=document.createElement('canvas');cv.style.cssText='position:absolute!important;inset:0;width:100%!important;height:100%!important;pointer-events:none;z-index:5';cp.host.style.position='relative';cp.host.append(cv);cp.extraCanvas=cv;
  cp.extraAnchor=cp.ch.addLineSeries({color:'transparent',lineVisible:false,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:100}})});
  for(const s of cp.series)s.applyOptions({lineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,priceLineVisible:false});
  cp.ch.applyOptions({grid:{vertLines:{visible:false},horzLines:{visible:false}},rightPriceScale:{scaleMargins:{top:.045,bottom:.045},autoScale:true}});
- let old='';function frame(){requestAnimationFrame(frame);if(!fold.open||cp.el.hidden||!cp.extraView||!cp.host.clientWidth)return;const r=cp.ch.timeScale().getVisibleLogicalRange(),sig=[cp.extraVersion,r?.from,r?.to,cp.extraAnchor.priceToCoordinate(0),cp.extraAnchor.priceToCoordinate(100),cp.host.clientWidth,cp.host.clientHeight,devicePixelRatio,...cp.series.map(s=>JSON.stringify(s.options()))].join('|');if(sig===old)return;old=sig;cqExtraPaint(cp)}requestAnimationFrame(frame);
+ let old='';function frame(){requestAnimationFrame(frame);if(!fold.open||cp.el.hidden||!cp.extraView||!cp.host.clientWidth)return;const timeline=cqMasterTimeline(cp);if(!timeline)return;const r=timeline.range,y0=cp.extraAnchor.priceToCoordinate(0),y1=cp.extraAnchor.priceToCoordinate(100);if(!Number.isFinite(y0)||!Number.isFinite(y1))return;const sig=[cp.extraVersion,r.from,r.to,timeline.width,timeline.spacing,timeline.origin,timeline.scale,cp.ch.timeScale().width(),cp.ch.timeScale().height(),y0,y1,cp.host.clientWidth,cp.host.clientHeight,devicePixelRatio,...cp.series.map(s=>JSON.stringify(s.options()))].join('|');if(sig===old)return;if(cqExtraPaint(cp,timeline)!==false)old=sig}requestAnimationFrame(frame);
 }
-function cqExtraPaint(cp){
- const {name,a,f,res}=cp.extraView,cv=cp.extraCanvas,ctx=cv.getContext('2d'),ts=cp.ch.timeScale(),r=ts.getVisibleLogicalRange(),w=cp.host.clientWidth,h=cp.host.clientHeight,pw=ts.width(),ph=h-ts.height(),d=Math.min(3,devicePixelRatio||1);
- if(!ctx||!r||!a.length||pw<1||ph<1||!Number.isFinite(cp.extraAnchor.priceToCoordinate(0))||!Number.isFinite(cp.extraAnchor.priceToCoordinate(100)))return;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
- const Y=v=>Number.isFinite(v)?cp.extraAnchor.priceToCoordinate(v):null,X=i=>a[i]?ts.timeToCoordinate(a[i].time):null,ok=(...xs)=>xs.every(Number.isFinite),lo=Math.max(0,Math.floor(r.from)-2),hi=Math.min(a.length-1,Math.ceil(r.to)+2),option=i=>cp.series[i].options();
- if(!ok(Y(0),Y(100)))return;ctx.save();ctx.beginPath();ctx.rect(0,0,pw,ph);ctx.clip();
+function cqExtraPaint(cp,timeline=cqMasterTimeline(cp)){
+ if(!timeline)return false;const {name,a,f,res}=cp.extraView,cv=cp.extraCanvas,ctx=cv.getContext('2d'),ts=cp.ch.timeScale(),r=timeline.range,w=cp.host.clientWidth,h=cp.host.clientHeight,pw=Math.min(ts.width(),timeline.right??ts.width()),ph=h-ts.height(),d=Math.min(3,devicePixelRatio||1);
+ if(!ctx||!r||!a.length||pw<1||ph<1||!Number.isFinite(cp.extraAnchor.priceToCoordinate(0))||!Number.isFinite(cp.extraAnchor.priceToCoordinate(100)))return false;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
+ const Y=v=>Number.isFinite(v)?cp.extraAnchor.priceToCoordinate(v):null,X=i=>a[i]?timeline.x(a[i].time):null,ok=(...xs)=>xs.every(Number.isFinite),lo=Math.max(0,Math.floor(r.from)-2),hi=Math.min(a.length-1,Math.ceil(r.to)+2),option=i=>cp.series[i].options();
+ if(!ok(Y(0),Y(100)))return false;ctx.save();ctx.beginPath();ctx.rect(0,0,pw,ph);ctx.clip();
  const line=(x1,y1,x2,y2,color,width=1,alpha=1,dash=[])=>{if(!ok(x1,y1,x2,y2))return;ctx.strokeStyle=color;ctx.globalAlpha=alpha;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.globalAlpha=1;ctx.setLineDash([])};
  const level=(v,c,alpha,dash=[])=>line(0,Y(v),pw,Y(v),c,1,alpha,dash);
  const dash=o=>o.lineStyle===1?[1,3]:o.lineStyle===2?[6,4]:[];
@@ -1892,7 +1926,7 @@ function cqExtraPaint(cp){
   for(let i=lo+1;i<=hi;i++){let xs=[X(i-1),X(i),Y(res.force[i-1]),Y(res.force[i]),Y(res.signal[i]),Y(res.signal[i-1])];if(!ok(...xs))continue;const [x0,x1,y0,y1,s1,s0]=xs;ctx.fillStyle=option(res.force[i]>=res.signal[i]?0:2).color;ctx.globalAlpha=.1;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.lineTo(x1,s1);ctx.lineTo(x0,s0);ctx.closePath();ctx.fill();ctx.globalAlpha=1}
   curve(res.force,i=>res.force[i]>=res.signal[i]?0:2);curve(res.signal,()=>1);
  }else{
-  if(f.showBackground){let step=ts.options().barSpacing||6;for(let i=lo;i<=hi;i++){const x=X(i),v=res.wave[i];if(!ok(x)||v>f.oversold&&v<f.overbought)continue;ctx.fillStyle=v>=f.overbought?'#ff0000':'#008080';ctx.globalAlpha=.1;ctx.fillRect(x-step/2,0,step+.5,ph);ctx.globalAlpha=1}}
+  if(f.showBackground){let step=timeline.spacing||6;for(let i=lo;i<=hi;i++){const x=X(i),v=res.wave[i];if(!ok(x)||v>f.oversold&&v<f.overbought)continue;ctx.fillStyle=v>=f.overbought?'#ff0000':'#008080';ctx.globalAlpha=.1;ctx.fillRect(x-step/2,0,step+.5,ph);ctx.globalAlpha=1}}
   if(f.showLevels)for(const [v,c,alpha] of [[100,'#808080',.1],[f.extremeOB,'#ff0000',.45],[f.overbought,'#ff0000',.3],[50,'#ffffff',.35],[f.oversold,'#00ffff',.3],[f.extremeOS,'#00ffff',.45],[0,'#808080',.1]])level(v,c,alpha);
   curve(res.wave,i=>res.wave[i]>res.wave[i-1]?0:2);if(f.showSignal)curve(res.signal,()=>1,.75);
   for(const seg of res.segments)if(seg.to>=lo&&seg.from<=hi)line(X(seg.from),Y(seg.y1),X(seg.to),Y(seg.y2),seg.color,2,1,seg.dashed?[6,4]:[]);
@@ -2171,7 +2205,7 @@ function heights(budget,prefs,manual=[],priority=-1){
  return sizes;
 }
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;fit()})}
-function clean(d){if(!d)return;d.classList.remove('cqFitViewport');for(const k of ['--cq-full-zoom','--cq-full-body-height','--cq-fit-height','--trade-body-height'])d.style.removeProperty(k);for(const p of d.querySelectorAll('.cqAdjustablePane'))p.style.removeProperty('--cq-panel-height')}
+function clean(d){if(!d)return;d.classList.remove('cqFitViewport');for(const k of ['--cq-full-zoom','--cq-full-body-height','--cq-fit-height','--trade-body-height'])d.style.removeProperty(k);for(const p of d.querySelectorAll('.cqAdjustablePane'))p.style.removeProperty('--cq-panel-height');d.dispatchEvent(new CustomEvent('cqfullscreenrestored'));}
 function switchTo(d){if(d===active)return;clean(active);ro?.disconnect();mo?.disconnect();active=d;last='';if(!d){requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));return}
  d.classList.add('cqFitViewport');const {body,summary}=parts(d);ro=new ResizeObserver(schedule);for(const e of [d,body,summary])if(e)ro.observe(e);
  mo=new MutationObserver(records=>{if(records.some(r=>r.target===body||r.target===d||r.target.matches?.('.tradeTechnical,.cqRsiWrapper,.cqAdjustablePane,.historyReadout,.legend,.zoomrow,#fusionDashboard,.cqCipherInfo,details')||r.target.closest?.('.historyReadout,.cqCipherInfo')))schedule()});
@@ -2179,7 +2213,7 @@ function switchTo(d){if(d===active)return;clean(active);ro?.disconnect();mo?.dis
 }
 function fit(){
  const d=current();switchTo(d);if(!d)return;const {body:b,summary:h}=parts(d);const plot=b?.querySelector(':scope > canvas,:scope > #tradePlot');if(!b||!h||!plot||!d.clientHeight)return;
- const panes=[...b.querySelectorAll('.cqAdjustablePane')].filter(visible),prefs=panes.map(p=>Math.max(65,Number(p.dataset.cqPreferredHeight)||90)),manual=panes.map(p=>p.dataset.cqFullHeight===undefined?NaN:Number(p.dataset.cqFullHeight)),priority=panes.findIndex(p=>p.parentElement.dataset.cqPaneName===d.dataset.cqResizePriority);
+ const panes=[...b.querySelectorAll('.cqAdjustablePane')].filter(visible),prefs=panes.map(p=>Math.max(48,Number(p.dataset.cqPreferredHeight)||90)),manual=panes.map(p=>p.dataset.cqFullHeight===undefined?NaN:Number(p.dataset.cqFullHeight)),priority=panes.findIndex(p=>p.parentElement.dataset.cqPaneName===d.dataset.cqResizePriority);
  const children=()=>[...b.children].filter(e=>e.tagName!=='DIALOG'&&visible(e)&&!['absolute','fixed'].includes(getComputedStyle(e).position));
  // Observe layout chrome independently so late-arriving readouts and panels refit.
  for(const c of children())if(c!==plot)ro?.observe(c);
@@ -2246,4 +2280,16 @@ if(current())schedule();
 #tradeFold .cqDropBefore{box-shadow:0 -3px 0 #67dbe9!important}
 #tradeFold .cqDropAfter{box-shadow:0 3px 0 #67dbe9!important}
 #tradeFold.cqFitViewport:is(:fullscreen,.cqFullFallback) :is(.tradeTechnical,.cqRsiWrapper)>strong{display:flex!important;align-items:center;gap:4px;min-height:20px}
+</style>
+
+<style>
+#tradeFold:not(:fullscreen):not(.cqFullFallback)>.chartFoldBody{height:auto!important;max-height:none!important;min-height:0!important;zoom:1!important;overflow:visible!important}
+#tradeFold:not(:fullscreen):not(.cqFullFallback) .cqAdjustablePane{
+ height:var(--cq-normal-pane-height,90px)!important;min-height:var(--cq-normal-pane-height,90px)!important;max-height:var(--cq-normal-pane-height,90px)!important;flex:0 0 var(--cq-normal-pane-height,90px)!important;
+}
+#tradeFold:is(:fullscreen,.cqFullFallback) .cqAdjustablePane{
+ height:var(--cq-panel-height,var(--cq-normal-pane-height,90px))!important;min-height:var(--cq-panel-height,var(--cq-normal-pane-height,90px))!important;max-height:var(--cq-panel-height,var(--cq-normal-pane-height,90px))!important;flex:0 0 var(--cq-panel-height,var(--cq-normal-pane-height,90px))!important;
+}
+#tradeFold:not(:fullscreen):not(.cqFullFallback) #tradeRSI.cqAdjustablePane{height:var(--cq-normal-pane-height,120px)!important;min-height:var(--cq-normal-pane-height,120px)!important;max-height:var(--cq-normal-pane-height,120px)!important}
+#tradeFold:is(:fullscreen,.cqFullFallback) #tradeRSI.cqAdjustablePane{height:var(--cq-panel-height,var(--cq-normal-pane-height,120px))!important;min-height:var(--cq-panel-height,var(--cq-normal-pane-height,120px))!important;max-height:var(--cq-panel-height,var(--cq-normal-pane-height,120px))!important}
 </style>
