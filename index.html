@@ -2773,3 +2773,63 @@ if(current())schedule();
 #tradeCurveDialog .cqManualSmaControls>label{display:flex;align-items:center;gap:7px;font-size:13px;margin:0}
 #tradeCurveDialog .cqManualSmaControls>.cqTradeCurvePeriod input{width:76px!important}
 </style>
+
+<style>
+/* The reset control floats above the time axis; no extra row or chart-height loss. */
+#chartsSection .chartFold:not(#tradeFold)>.chartFoldBody{position:relative}
+#chartsSection .chartFoldBody .cqOldHistoryReset{display:none!important}
+#chartsSection .chartFoldBody .cqHistoryBottomReset{
+ position:absolute!important;left:var(--cq-history-reset-x,50%);top:var(--cq-history-reset-y,0px);
+ transform:translate(-50%,-100%);z-index:50!important;
+ display:inline-flex!important;align-items:center;justify-content:center;
+ box-sizing:border-box;width:28px!important;min-width:28px!important;max-width:28px!important;
+ height:24px!important;min-height:24px!important;max-height:24px!important;
+ margin:0!important;padding:0!important;flex:none!important;
+ border:1px solid #385369;border-radius:5px;color:#b9cfdf;background:#1c3040;
+ font:17px/1 system-ui!important;cursor:pointer;touch-action:manipulation;
+}
+#chartsSection .chartFoldBody .cqHistoryBottomReset[hidden]{display:none!important}
+#chartsSection .chartFoldBody .cqHistoryBottomReset:hover{background:#28465a;color:#e7eef7;border-color:#73baca}
+#chartsSection .chartFoldBody .cqHistoryBottomReset:focus-visible{outline:2px solid #73d6e4;outline-offset:2px}
+</style>
+<script>
+(()=>{
+ const ids=['chart','zchart','cqChart','sevenCanvas','regChart','profitCanvas','customCanvas','vpCanvas','relativeCanvas'];
+ const positions=new Map();
+ for(const id of ids){
+  const canvas=document.getElementById(id),fold=canvas?.closest('.chartFold'),body=canvas?.parentElement;
+  if(!fold||!body)continue;
+  const old=[...body.querySelectorAll('button')].find(b=>b.textContent.trim()==='Réinitialiser');
+  if(!old)continue;
+  // Keep existing delegated handlers, including the price-axis reset listener.
+  old.classList.add('cqOldHistoryReset');old.hidden=true;old.tabIndex=-1;
+  const button=document.createElement('button');button.type='button';button.className='cqHistoryBottomReset';button.textContent='↺';
+  button.title='Réinitialiser le graphique';button.setAttribute('aria-label','Réinitialiser le graphique');
+  button.hidden=true;
+  body.append(button);
+  button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();old.click();schedule()});
+  let raf=0;
+  function position(){
+   raf=0;const w=canvas.clientWidth,h=canvas.clientHeight;
+   if(!fold.open||!w||!h||!canvas.getClientRects().length){if(!button.hidden)button.hidden=true;return}
+   const f=window.cqAxisFrames?.[id];let center=w/2,bottom=h-30;
+   if(f&&Number.isFinite(f.l)&&Number.isFinite(f.r)&&f.r>f.l&&f.l>=0&&f.r<=w+1)center=(f.l+f.r)/2;
+   if(f&&Number.isFinite(f.b)&&f.b>=30&&f.b<=h)bottom=f.b;
+   // The canvas and button are siblings, so both use the same CSS zoom.
+   const x=canvas.offsetLeft+center+(canvas.clientLeft||0),y=canvas.offsetTop+bottom+(canvas.clientTop||0)-5;
+   button.style.setProperty('--cq-history-reset-x',x+'px');button.style.setProperty('--cq-history-reset-y',y+'px');
+   if(button.hidden)button.hidden=false;
+  }
+  function schedule(){if(!raf)raf=requestAnimationFrame(position)}
+  positions.set(id,schedule);
+  const ro=new ResizeObserver(schedule);
+  ro.observe(canvas);ro.observe(body);for(const child of body.children)if(child!==button&&child!==canvas&&child.tagName!=='DIALOG')ro.observe(child);
+  fold.addEventListener('toggle',schedule);fold.addEventListener('cqfullscreenfitted',schedule);fold.addEventListener('cqfullscreenrestored',schedule);
+  window.addEventListener('resize',schedule,{passive:true});
+  schedule();
+ }
+ // Axis labels can have different widths depending on active curves: centre on the actual plot, not the entire canvas.
+ const frame=window.cqAxisFrame;
+ if(typeof frame==='function')window.cqAxisFrame=function(id,...args){const result=frame(id,...args);positions.get(id)?.();return result};
+})();
+</script>
