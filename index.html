@@ -1046,10 +1046,19 @@ const desktop=matchMedia('(min-width:701px) and (hover:hover) and (pointer:fine)
 const toolbar=document.createElement('div');toolbar.className='chartOrderToolbar';const hint=document.createElement('small');hint.textContent='';hint.hidden=true;const reset=document.createElement('button');reset.type='button';reset.textContent='Réinitialiser l’ordre';toolbar.append(hint,reset);group.before(toolbar);
 reset.addEventListener('click',()=>{if(!desktop.matches)return;restore(ids);save();window.dispatchEvent(new Event('resize'));});
 let drag=null,raf=0;
-function tick(){if(!drag)return;const y=drag.y;const edge=65;let dy=y<edge?-Math.ceil((edge-y)/5):y>innerHeight-edge?Math.ceil((y-innerHeight+edge)/5):0;if(dy)window.scrollBy(0,dy);const others=current().filter(e=>e!==drag.item);const target=others.find(e=>{const r=e.getBoundingClientRect();const s=e.querySelector('summary').getBoundingClientRect();return y<r.top+Math.min(r.height/2,s.height+30)});if(target){if(drag.item.nextElementSibling!==target)group.insertBefore(drag.item,target);}else if(group.lastElementChild!==drag.item)group.append(drag.item);raf=requestAnimationFrame(tick);}
+function tick(){
+ if(!drag)return;const {x,y}=drag,edge=65;
+ const dy=y<edge?-Math.ceil((edge-y)/5):y>innerHeight-edge?Math.ceil((y-innerHeight+edge)/5):0;
+ if(dy)window.scrollBy(0,dy);
+ const a=current(),i=a.indexOf(drag.item);
+ // Hit test both axes: the destination can be in either grid column.
+ const target=a.find(item=>{const r=item.getBoundingClientRect();return x>=r.left-4&&x<=r.right+4&&y>=r.top-4&&y<=r.bottom+4});
+ if(target&&target!==drag.item){const j=a.indexOf(target);if(j<i)group.insertBefore(drag.item,target);else group.insertBefore(drag.item,target.nextElementSibling)}
+ raf=requestAnimationFrame(tick);
+}
 function finish(e){if(!drag||e.pointerId!==drag.id)return;const d=drag;drag=null;cancelAnimationFrame(raf);d.item.classList.remove('chartDragging');document.documentElement.classList.remove('chartReordering');save();window.dispatchEvent(new Event('resize'));}
-items.forEach(item=>{const summary=item.querySelector('summary');const handle=document.createElement('button');handle.type='button';handle.className='chartOrderHandle';handle.textContent='⋮⋮';handle.title='Déplacer le graphique (ou utiliser les flèches haut/bas)';handle.setAttribute('aria-label','Déplacer '+(summary.querySelector('.historyListTitle')?.textContent||summary.textContent).trim());summary.prepend(handle);handle.addEventListener('click',e=>{e.preventDefault();e.stopPropagation()});handle.addEventListener('keydown',e=>{if(!desktop.matches||!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();e.stopPropagation();const a=current(),i=a.indexOf(item),j=i+(e.key==='ArrowUp'?-1:1);if(j<0||j>=a.length)return;if(j<i)group.insertBefore(item,a[j]);else group.insertBefore(a[j],item);handle.focus();save();window.dispatchEvent(new Event('resize'));});handle.addEventListener('pointerdown',e=>{if(!desktop.matches||e.pointerType==='touch'||drag||e.button!==0)return;e.preventDefault();e.stopPropagation();drag={item,id:e.pointerId,y:e.clientY};item.classList.add('chartDragging');document.documentElement.classList.add('chartReordering');raf=requestAnimationFrame(tick);});});
-window.addEventListener('pointermove',e=>{if(drag&&e.pointerId===drag.id){drag.y=e.clientY;if(e.cancelable)e.preventDefault();}},{passive:false});window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',finish);window.addEventListener('blur',()=>{if(drag)finish({pointerId:drag.id})});
+items.forEach(item=>{const summary=item.querySelector('summary');const handle=document.createElement('button');handle.type='button';handle.className='chartOrderHandle';handle.textContent='⋮⋮';handle.title='Déplacer le graphique (ou utiliser les flèches du clavier)';handle.setAttribute('aria-label','Déplacer '+(summary.querySelector('.historyListTitle')?.textContent||summary.textContent).trim());summary.prepend(handle);handle.addEventListener('click',e=>{e.preventDefault();e.stopPropagation()});handle.addEventListener('keydown',e=>{if(!desktop.matches||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();e.stopPropagation();const a=current(),i=a.indexOf(item),cols=getComputedStyle(group).gridTemplateColumns.split(' ').length,j=i+({ArrowUp:-cols,ArrowDown:cols,ArrowLeft:-1,ArrowRight:1}[e.key]);if(j<0||j>=a.length)return;if(j<i)group.insertBefore(item,a[j]);else group.insertBefore(item,a[j].nextElementSibling);handle.focus();save();window.dispatchEvent(new Event('resize'));});handle.addEventListener('pointerdown',e=>{if(!desktop.matches||e.pointerType==='touch'||drag||e.button!==0)return;e.preventDefault();e.stopPropagation();drag={item,id:e.pointerId,x:e.clientX,y:e.clientY};item.classList.add('chartDragging');document.documentElement.classList.add('chartReordering');raf=requestAnimationFrame(tick);});});
+window.addEventListener('pointermove',e=>{if(drag&&e.pointerId===drag.id){drag.x=e.clientX;drag.y=e.clientY;if(e.cancelable)e.preventDefault();}},{passive:false});window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',finish);window.addEventListener('blur',()=>{if(drag)finish({pointerId:drag.id})});
 function syncDesktop(){
  if(drag)finish({pointerId:drag.id});
  toolbar.hidden=!desktop.matches;
@@ -2734,4 +2743,34 @@ if(current())schedule();
 #chartsSection .historyListIcon-power::before{content:"";width:20px;height:2px;background:currentColor;transform:rotate(-45deg);border-radius:2px}
 #chartsSection .historyListIcon-power::after{content:"";position:absolute;top:8px;right:8px;width:9px;height:9px;border-top:2px solid currentColor;border-right:2px solid currentColor;box-sizing:border-box}
 #chartsSection .historyListIcon-profit::before{content:"";width:17px;height:17px;border-radius:50%;background:conic-gradient(#54d7a2 0deg 230deg,#e67c88 230deg 360deg);border:1px solid #345445}
+</style>
+
+<style>
+/* Historical charts — two-column card list on larger screens. */
+#chartsSection>.chartGroup{
+ grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px;padding:0;
+ background:transparent;border:0;border-radius:0;align-items:start;
+}
+#chartsSection .chartGroupItem:not(:last-child){border:0}
+#chartsSection .chartGroupItem{min-width:0;border:0}
+#chartsSection .chartFold:not(:fullscreen):not(.cqFullFallback)>summary.historyListRow{
+ min-height:57px;padding:8px 12px!important;gap:11px;
+ background:#101c29!important;border:1px solid #30465a!important;
+ border-radius:9px!important;font-size:clamp(14px,1.22vw,17px)!important;
+}
+#chartsSection .chartFold:not(:fullscreen):not(.cqFullFallback)>summary.historyListRow:is(:hover,:focus-visible){
+ background:#1b3041!important;border-color:#537a92!important
+}
+#chartsSection .historyListTitle{line-height:1.25;font-weight:650}
+#chartsSection .historyListIcon{width:35px;height:35px;flex-basis:35px}
+#chartsSection .historyListOpen{margin-left:auto}
+#chartsSection .chartGroupItem.chartDragging{outline:2px solid #67dbe9;outline-offset:1px;opacity:.8;border-radius:9px}
+#chartsSection .chartGroupItem:has(>.chartFold[open]:not(:fullscreen):not(.cqFullFallback)){grid-column:1/-1}
+@media(max-width:760px){
+ #chartsSection>.chartGroup{grid-template-columns:minmax(0,1fr);gap:6px}
+ #chartsSection .chartFold:not(:fullscreen):not(.cqFullFallback)>summary.historyListRow{
+  min-height:48px;padding:6px 9px!important;gap:9px;
+ }
+ #chartsSection .historyListIcon{width:31px;height:31px;flex-basis:31px}
+}
 </style>
