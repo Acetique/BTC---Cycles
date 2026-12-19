@@ -1431,7 +1431,7 @@ function cqOpenSimpleStyle(name){
  if(cqSimpleDialogs[name].cqSmaPeriod)cqSimpleDialogs[name].cqSmaPeriod.value=$('tradeManualSMA').value;cqSimpleDialogs[name].showModal()
 }
 function cqInstallTradeCurveMenu(){
- const gear=document.createElement('button');gear.type='button';gear.id='tradeCurveMenu';gear.className='cqCurveGear';gear.textContent='⚙';gear.title='Courbes — couleur, épaisseur, style et paramètres des indicateurs';gear.setAttribute('aria-label','Configuration des courbes');$('tradeReset').after(gear);
+ const gear=document.createElement('button');gear.type='button';gear.id='tradeCurveMenu';gear.className='cqCurveGear';gear.textContent='⚙';gear.title='Courbes — couleur, épaisseur, style et paramètres des indicateurs';gear.setAttribute('aria-label','Configuration des courbes');$('tradeReset').before(gear);
  const advanced=[fusionName,dualName,mid2Name];
  function openAdvanced(name){
   if(name===fusionName)cqOverlaySettings[name]?.();
@@ -2807,7 +2807,7 @@ if(current())schedule();
   button.title='Réinitialiser le graphique';button.setAttribute('aria-label','Réinitialiser le graphique');
   button.hidden=true;
   const tools=document.createElement('div');tools.className='cqHistoryBottomTools';tools.setAttribute('role','group');tools.setAttribute('aria-label','Commandes du graphique');
-  const gear=body.querySelector('.cqHistoryCurveGear');tools.append(button);if(gear)tools.append(gear);tools.hidden=true;body.append(tools);button.hidden=false;
+  const gear=body.querySelector('.cqHistoryCurveGear');if(gear)tools.append(gear);tools.append(button);tools.hidden=true;body.append(tools);button.hidden=false;
   button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();old.click();schedule()});
   let raf=0;
   function position(){
