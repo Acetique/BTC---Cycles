@@ -2916,3 +2916,14 @@ if(current())schedule();
  #customWeightsToggle[aria-expanded="false"]~.cqCompactControlLine #customDefaults{display:none!important}
 }
 </style>
+
+<style>
+/* Same 11 px control text as the Japanese-candlestick indicator row.
+   Only elements situated before the main chart are covered; titles,
+   axis labels, readouts and dialogs keep their existing typography. */
+#chartsSection{--cq-chart-header-size:11px}
+#chartsSection#chartsSection .chartFold>.chartFoldBody>:is(:has(~canvas),:has(~#tradePlot)):not(dialog),
+#chartsSection#chartsSection .chartFold>.chartFoldBody>:is(:has(~canvas),:has(~#tradePlot)):not(dialog) :is(button,label,select,option,input,span,strong,small,legend,div){
+ font-size:var(--cq-chart-header-size)!important;
+}
+</style>
