@@ -1135,7 +1135,7 @@ const selectedTag=document.createElement('span');selectedTag.className='cqDrawin
 const editor=document.createElement('dialog');editor.className='cqAnnotationDialog';fold.append(editor);
 const editorTitle=document.createElement('h3');editor.append(editorTitle);
 function field(name,input){const l=document.createElement('label');l.append(name,input);editor.append(l);return l}
-const textInput=document.createElement('textarea');textInput.rows=4;textInput.maxLength=320;textInput.placeholder='Votre annotation';const textField=field('Texte',textInput);
+const textInput=document.createElement('textarea');textInput.rows=4;textInput.maxLength=320;textInput.placeholder='Facultatif — laisser vide pour une zone colorée';const textField=field('Texte (facultatif)',textInput);
 const textColor=document.createElement('input');textColor.type='color';field('Couleur',textColor);
 const opInput=document.createElement('input');opInput.type='range';opInput.min=0;opInput.max=100;opInput.step=1;const opacityNumber=document.createElement('output');const opacityField=field('Opacité',opInput);opacityField.append(opacityNumber);
 const backgroundColor=document.createElement('input');backgroundColor.type='color';const backgroundField=field('Fond',backgroundColor);
@@ -1152,7 +1152,7 @@ function openDrawingEditor(item,isNew){
  textInput.value=item.text||'';textColor.value=parseHex(item.color)||'#ffffff';opInput.value=String(Math.round(alpha(item.opacity,isText?1:.65)*100));backgroundColor.value=parseHex(item.background)||'#142435';backgroundOpacity.value=String(Math.round(alpha(item.bgOpacity,.6)*100));textSize.value=String(item.size||15);refreshOpacity();editor.showModal();if(isText)textInput.focus();
 }
 cancelEditor.onclick=()=>editor.close();editor.addEventListener('close',()=>{editorItem=null;editorNew=false;plot.focus({preventScroll:true})});
-saveEditor.onclick=()=>{if(!editorItem)return;const o=editorItem;if(o.kind==='Texte'&&!textInput.value.trim()){textInput.focus();return}o.color=textColor.value;o.opacity=Number(opInput.value)/100;if(o.kind==='Texte'){o.text=textInput.value.trim();o.background=backgroundColor.value;o.bgOpacity=Number(backgroundOpacity.value)/100;o.size=Number(textSize.value)||15}if(editorNew){items.push(o);selected=items.length-1}color.value=o.color;updateSwatch();save();editor.close();paint()};
+saveEditor.onclick=()=>{if(!editorItem)return;const o=editorItem;o.color=textColor.value;o.opacity=Number(opInput.value)/100;if(o.kind==='Texte'){o.text=textInput.value.trim();if(!o.text){if(!Number.isFinite(o.boxWidth)||o.boxWidth<=0)o.boxWidth=160;if(!Number.isFinite(o.boxHeight)||o.boxHeight<=0)o.boxHeight=90}o.background=backgroundColor.value;o.bgOpacity=Number(backgroundOpacity.value)/100;o.size=Number(textSize.value)||15}if(editorNew){items.push(o);selected=items.length-1}color.value=o.color;updateSwatch();save();editor.close();paint()};
 
 const palette=document.createElement('div');palette.className='cqDrawingPalette';palette.hidden=true;palette.setAttribute('role','group');palette.setAttribute('aria-label','Couleur du dessin');bar.append(palette);
 const paletteTitle=document.createElement('div');paletteTitle.className='cqDrawingPaletteTitle';const paletteName=document.createElement('strong');paletteName.textContent='Couleur du dessin';const paletteClose=document.createElement('button');paletteClose.type='button';paletteClose.textContent='×';paletteClose.setAttribute('aria-label','Fermer la palette');paletteTitle.append(paletteName,paletteClose);palette.append(paletteTitle);
