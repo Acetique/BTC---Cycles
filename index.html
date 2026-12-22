@@ -1841,8 +1841,10 @@ function customizePanel(name,host,ch,series,labels,header){
 const fusionName='Fusion pro';
 const fusionDefaults={'Sensibilité (0 précoce, 1 équilibré, 2 confirmé)':1,'Barres entre signaux':5,'WT Channel':9,'WT Average':12,'WT Signal':3,'RSI':14,'MFI':14,'Lissage momentum':5,'Pivot':3,'Validité divergence':10,'Divergences':true,'Weekly strict':false,'Filtre ADX':true,'Filtre volume':true,'Sortie rapide':true,'Stop ATR':3,'Activation ATR':1.5,'Marge EMA ATR':0.15,'Achats':true,'Ventes':true,'EMA 50/200':false,'Stop suiveur':true,'Couleur achat':'#00ff00','Couleur vente':'#ff0000','Style EMA 50':'Continue','Style EMA 200':'Continue','Style Stop suiveur':'Continue','Couleur EMA 50':'#ff9800','Couleur EMA 200':'#2962ff','Couleur Stop suiveur':'#ef4444','Épaisseur EMA 50':2,'Épaisseur EMA 200':2,'Épaisseur Stop suiveur':1};
 Object.assign(fusionDefaults,{'Profil marché':'AUTO','Filtre Weekly':true,'Signaux LIVE':false,'Tableau décisionnel':true,'Afficher backtest':false,'Frais backtest (%)':0.1,'Vector activé':false,'Vector pivots':5,'Vector période volume':20,'Vector multiplicateur volume':1.5,'Vector ratio corps':0.6,'Vector afficher lignes':true,'Vector afficher signaux':true,'Couleur Vector haussier':'#00ff00','Couleur Vector baissier':'#ff0000','Style Vector haussier':'Continue','Style Vector baissier':'Continue','Épaisseur Vector haussier':2,'Épaisseur Vector baissier':2});
-const fusionChoices={'Profil marché':['AUTO','BTC','CRYPTO','ACTION','ETF / INDICE']};
+Object.assign(fusionDefaults,{'Mode Fusion V6':'Swing','Swing pivot gauche':3,'Swing pivot droit':1,'Swing période amplitude':12,'Swing amplitude ATR':1,'Swing écart même direction':3,'Swing seuil précoce':55,'Swing seuil confirmé':70,'Swing fenêtre confirmation':3,'Swing points précoces':true,'Swing points confirmés':true,'Swing taille précoce':0.6,'Swing taille confirmé':1.5,'Swing afficher scores':false,'Swing diagnostic historique':false});
+const fusionChoices={'Profil marché':['AUTO','BTC','CRYPTO','ACTION','ETF / INDICE'],'Mode Fusion V6':['Classique','Swing','Hybride']};
 const fusionLimits={'Sensibilité (0 précoce, 1 équilibré, 2 confirmé)':[0,2,1],'Barres entre signaux':[1,5000,1],'WT Channel':[2,5000,1],'WT Average':[2,5000,1],'WT Signal':[1,5000,1],RSI:[2,5000,1],MFI:[2,5000,1],'Lissage momentum':[1,5000,1],Pivot:[2,10,1],'Validité divergence':[1,5000,1],'Stop ATR':[.5,100,.25],'Activation ATR':[0,100,.25],'Marge EMA ATR':[0,100,.05],'Frais backtest (%)':[0,2,.05],'Vector pivots':[2,20,1],'Vector période volume':[5,5000,1],'Vector multiplicateur volume':[1,100,.1],'Vector ratio corps':[.1,1,.05]};
+Object.assign(fusionLimits,{'Swing pivot gauche':[1,15,1],'Swing pivot droit':[1,10,1],'Swing période amplitude':[3,100,1],'Swing amplitude ATR':[.25,5,.25],'Swing écart même direction':[1,50,1],'Swing seuil précoce':[30,100,1],'Swing seuil confirmé':[30,100,1],'Swing fenêtre confirmation':[0,12,1],'Swing taille précoce':[.2,3,.1],'Swing taille confirmé':[.2,3,.1]});
 function fusionLimit(k){return fusionLimits[k]||(k.startsWith('Épaisseur')?[1,4,1]:[1,5000,1])}
 for(let i=1;i<=4;i++){const defaults=[50,100,200,355],colors=['#ffff00','#00ffff','#ff00ff','#808080'];fusionDefaults['Afficher MA '+i]=false;fusionDefaults['Période MA '+i]=defaults[i-1];fusionDefaults['Type MA '+i]='SMA';fusionChoices['Type MA '+i]=['SMA','EMA','WMA','SMMA (RMA)','VWMA','HMA'];fusionDefaults['Couleur MA '+i]=colors[i-1];fusionDefaults['Épaisseur MA '+i]=2;fusionDefaults['Style MA '+i]='Continue'}Object.assign(fusionDefaults,{'Bandes Weekly':false,'Weekly uniquement 1D':true,'Couleur SMA 20 Weekly':'#008080','Couleur EMA 21 Weekly':'#800080','Épaisseur SMA 20 Weekly':2,'Épaisseur EMA 21 Weekly':2,'Style SMA 20 Weekly':'Continue','Style EMA 21 Weekly':'Continue'});
 const overlayCfg={}, overlaySeries={};
@@ -1853,7 +1855,7 @@ function cqFusionDefaultsSnapshot(current,defaults){
  if(!preset){preset={...current};try{localStorage.setItem(cqFusionDefaultKey,JSON.stringify(preset))}catch{}}
  return {...defaults,...preset};
 }
-function cfgOverlay(name,defaults){if(!overlayCfg[name]){let saved={};try{saved=JSON.parse(localStorage.getItem(cqOverlayStorageName(name))||'{}')}catch{}overlayCfg[name]={...defaults,...saved};for(const [k,v] of Object.entries(defaults)){if(typeof v==='number'){const [min,max,step]=fusionLimit(k),x=Number(overlayCfg[name][k]);overlayCfg[name][k]=Number.isFinite(x)?Math.max(min,Math.min(max,step===1?Math.round(x):x)):v}else if(typeof v==='boolean'&&typeof overlayCfg[name][k]!=='boolean')overlayCfg[name][k]=v;else if(fusionChoices[k]&&!fusionChoices[k].includes(overlayCfg[name][k]))overlayCfg[name][k]=v}let resetDefaults=name===fusionName?cqFusionDefaultsSnapshot(overlayCfg[name],defaults):{...defaults};const d=document.createElement('dialog');d.className='cqIndicatorDialog';const h=document.createElement('h3');h.textContent=name+' — Paramètres';d.append(h);const body=document.createElement('div');body.className='cqDialogContent';d.append(body);if(name===fusionName){const note=document.createElement('small');note.textContent='Moteur V2 adapté au Pine : les points LIVE sont provisoires; le backtest et Vector sont indépendants des signaux confirmés. Le Portfolio Optimizer 27 modèles n’est pas intégré.';body.append(note)}const controls=new Map(),groups=new Map();for(const [k,v] of Object.entries(defaults)){const group=k.includes('Vector')?'Trendline Breakout Vector':k.includes('backtest')||k==='Tableau décisionnel'?'Tableau et backtest':/\bMA [1-4]$/.test(k)?'Moyennes mobiles supplémentaires':k.includes('Weekly')&&!k.includes('strict')?'Bandes Weekly':/^(Style |Couleur |Épaisseur )/.test(k)||k==='EMA 50/200'||k==='Stop suiveur'?'Style et lignes':/^(WT |RSI$|MFI$|Lissage)/.test(k)?'Calcul des indicateurs':/^(Stop ATR|Activation ATR|Marge EMA ATR|Sortie rapide)/.test(k)?'Gestion du stop':'Signaux et filtres';if(!groups.has(group)){const g=document.createElement('details');g.open=['Signaux et filtres','Style et lignes'].includes(group);const h=document.createElement('summary');h.textContent=group;g.append(h);body.append(g);groups.set(group,g)}const label=document.createElement('label');label.style.cssText='display:flex;justify-content:space-between;gap:12px;padding:6px';label.textContent=k;let el=k.startsWith('Style ')?cqLineStyleSelect(overlayCfg[name][k]):document.createElement(fusionChoices[k]?'select':'input');if(fusionChoices[k]){for(const v of fusionChoices[k])el.add(new Option(v,v))}else if(!k.startsWith('Style '))el.type=typeof v==='boolean'?'checkbox':typeof v==='number'?'number':'color';if(typeof v==='boolean')el.checked=overlayCfg[name][k];else el.value=overlayCfg[name][k];if(typeof v==='number'){const [min,max,step]=fusionLimit(k);el.step=step;el.min=min;el.max=max}el.onchange=()=>{overlayCfg[name][k]=typeof v==='boolean'?el.checked:typeof v==='number'?Math.max(Number(el.min),Math.min(Number(el.max),Number.isFinite(Number(el.value))?Number(el.value):v)):el.value;try{localStorage.setItem(cqOverlayStorageName(name),JSON.stringify(overlayCfg[name]))}catch{}if(chart)render()};label.append(el);groups.get(group).append(label);controls.set(k,el)}const reset=document.createElement('button');reset.type='button';reset.textContent='Valeurs par défaut';reset.onclick=()=>{overlayCfg[name]={...resetDefaults};for(const k of Object.keys(defaults)){const v=resetDefaults[k],input=controls.get(k);if(typeof v==='boolean')input.checked=v;else input.value=v}try{localStorage.setItem(cqOverlayStorageName(name),JSON.stringify(overlayCfg[name]))}catch{}if(chart)render()};const footer=document.createElement('div');footer.className='cqDialogFooter';footer.append(reset);if(name===fusionName){const saveDefault=document.createElement('button');saveDefault.type='button';saveDefault.textContent='Enregistrer comme valeurs par défaut';saveDefault.onclick=()=>{resetDefaults={...overlayCfg[name]};try{localStorage.setItem(cqFusionDefaultKey,JSON.stringify(resetDefaults));saveDefault.textContent='Valeurs par défaut enregistrées'}catch{saveDefault.textContent='Non enregistré (stockage indisponible)'}};footer.append(saveDefault)}const ok=document.createElement('button');ok.type='button';ok.textContent='OK';ok.onclick=()=>d.close();footer.append(ok);d.append(footer);fold.append(d);cqOverlaySettings[name]=()=>{if(!d.open)d.showModal()}}return overlayCfg[name]}
+function cfgOverlay(name,defaults){if(!overlayCfg[name]){let saved={};try{saved=JSON.parse(localStorage.getItem(cqOverlayStorageName(name))||'{}')}catch{}overlayCfg[name]={...defaults,...saved};for(const [k,v] of Object.entries(defaults)){if(typeof v==='number'){const [min,max,step]=fusionLimit(k),x=Number(overlayCfg[name][k]);overlayCfg[name][k]=Number.isFinite(x)?Math.max(min,Math.min(max,step===1?Math.round(x):x)):v}else if(typeof v==='boolean'&&typeof overlayCfg[name][k]!=='boolean')overlayCfg[name][k]=v;else if(fusionChoices[k]&&!fusionChoices[k].includes(overlayCfg[name][k]))overlayCfg[name][k]=v}let resetDefaults=name===fusionName?cqFusionDefaultsSnapshot(overlayCfg[name],defaults):{...defaults};const d=document.createElement('dialog');d.className='cqIndicatorDialog';const h=document.createElement('h3');h.textContent=name+' — Paramètres';d.append(h);const body=document.createElement('div');body.className='cqDialogContent';d.append(body);if(name===fusionName){const note=document.createElement('small');note.textContent='V6 Swing Reversal : points précoces et confirmés indépendants de la position. Les signaux Swing sont affichés à la clôture de détection, jamais replacés sur le pivot passé. Les paramètres classiques sont conservés.';body.append(note)}const controls=new Map(),groups=new Map();for(const [k,v] of Object.entries(defaults)){const group=k==='Mode Fusion V6'||k.startsWith('Swing ')?'V6 — Retournements Swing':k.includes('Vector')?'Trendline Breakout Vector':k.includes('backtest')||k==='Tableau décisionnel'?'Tableau et backtest':/\bMA [1-4]$/.test(k)?'Moyennes mobiles supplémentaires':k.includes('Weekly')&&!k.includes('strict')?'Bandes Weekly':/^(Style |Couleur |Épaisseur )/.test(k)||k==='EMA 50/200'||k==='Stop suiveur'?'Style et lignes':/^(WT |RSI$|MFI$|Lissage)/.test(k)?'Calcul des indicateurs':/^(Stop ATR|Activation ATR|Marge EMA ATR|Sortie rapide)/.test(k)?'Gestion du stop':'Signaux et filtres';if(!groups.has(group)){const g=document.createElement('details');g.open=['V6 — Retournements Swing','Signaux et filtres','Style et lignes'].includes(group);const h=document.createElement('summary');h.textContent=group;g.append(h);body.append(g);groups.set(group,g)}const label=document.createElement('label');label.style.cssText='display:flex;justify-content:space-between;gap:12px;padding:6px';label.textContent=k;let el=k.startsWith('Style ')?cqLineStyleSelect(overlayCfg[name][k]):document.createElement(fusionChoices[k]?'select':'input');if(fusionChoices[k]){for(const v of fusionChoices[k])el.add(new Option(v,v))}else if(!k.startsWith('Style '))el.type=typeof v==='boolean'?'checkbox':typeof v==='number'?'number':'color';if(typeof v==='boolean')el.checked=overlayCfg[name][k];else el.value=overlayCfg[name][k];if(typeof v==='number'){const [min,max,step]=fusionLimit(k);el.step=step;el.min=min;el.max=max}el.onchange=()=>{overlayCfg[name][k]=typeof v==='boolean'?el.checked:typeof v==='number'?Math.max(Number(el.min),Math.min(Number(el.max),Number.isFinite(Number(el.value))?Number(el.value):v)):el.value;try{localStorage.setItem(cqOverlayStorageName(name),JSON.stringify(overlayCfg[name]))}catch{}if(chart)render()};label.append(el);groups.get(group).append(label);controls.set(k,el)}const reset=document.createElement('button');reset.type='button';reset.textContent='Valeurs par défaut';reset.onclick=()=>{overlayCfg[name]={...resetDefaults};for(const k of Object.keys(defaults)){const v=resetDefaults[k],input=controls.get(k);if(typeof v==='boolean')input.checked=v;else input.value=v}try{localStorage.setItem(cqOverlayStorageName(name),JSON.stringify(overlayCfg[name]))}catch{}if(chart)render()};const footer=document.createElement('div');footer.className='cqDialogFooter';footer.append(reset);if(name===fusionName){const saveDefault=document.createElement('button');saveDefault.type='button';saveDefault.textContent='Enregistrer comme valeurs par défaut';saveDefault.onclick=()=>{resetDefaults={...overlayCfg[name]};try{localStorage.setItem(cqFusionDefaultKey,JSON.stringify(resetDefaults));saveDefault.textContent='Valeurs par défaut enregistrées'}catch{saveDefault.textContent='Non enregistré (stockage indisponible)'}};footer.append(saveDefault)}const ok=document.createElement('button');ok.type='button';ok.textContent='OK';ok.onclick=()=>d.close();footer.append(ok);d.append(footer);fold.append(d);cqOverlaySettings[name]=()=>{if(!d.open)d.showModal()}}return overlayCfg[name]}
 const dualName='Dual band',dualKey='cqDualMarketSupportV21';
 const dualFrames=['1m','5m','15m','30m','45m','1H','4H','1D','1W','1M'];
 const dualSecs=t=>t==='1M'?2629800:units[t]?.[1]||86400;
@@ -2072,7 +2074,108 @@ function fusionEngine(a,f,weekly,isConfirmed){
   if(closed)lastConfirmed=snapshot;
   pbuy=buy;psell=sell;pstructB=stB;pstructS=stS;
  }
- return {orders,preview,snapshot,lastConfirmed,trail,e50,e200,wt,rsi,mfi,adx};
+ return {orders,preview,snapshot,lastConfirmed,trail,e50,e200,wt,sig,rsi,mfi,flow,fs,atr,vs,adx};
+}
+// V6 Swing : pivots asymétriques, sans alternance imposée et sans déplacement de signaux.
+function fusionSwingPivot(x,i,left,right,high){
+ const j=i-right;if(j<left||!Number.isFinite(x[j]))return -1;
+ for(let k=j-left;k<=i;k++){if(k===j)continue;if(!Number.isFinite(x[k])||(high?(k<j?x[k]>x[j]:x[k]>=x[j]):(k<j?x[k]<x[j]:x[k]<=x[j])))return -1}
+ return j;
+}
+function fusionSwingEngine(a,f,base,isConfirmed){
+ const h=a.map(q=>q.high),l=a.map(q=>q.low),c=a.map(q=>q.close),ema20=fusionEma(c,20);
+ const {wt,sig,rsi,mfi,atr,vs,flow,fs}=base;
+ const left=fusionInt(f['Swing pivot gauche'],1,15),right=fusionInt(f['Swing pivot droit'],1,10),lookback=fusionInt(f['Swing période amplitude'],3,100);
+ const amp=Math.max(.25,Math.min(5,+f['Swing amplitude ATR']||1)),spacing=fusionInt(f['Swing écart même direction'],1,50);
+ const early=Math.max(30,Math.min(100,+f['Swing seuil précoce']||55)),confirmed=Math.max(early,Math.min(100,+f['Swing seuil confirmé']||70));
+ const window=fusionInt(f['Swing fenêtre confirmation'],0,12),pending={buy:null,sell:null},previous={buy:-1,sell:-1},last={buy:-Infinity,sell:-Infinity};
+ const signals=[],states=[];let snapshot=null;
+ const finite=(...x)=>x.every(Number.isFinite);
+ const directional=(x,i,up)=>i>0&&finite(x[i],x[i-1])&&(up?x[i]>x[i-1]:x[i]<x[i-1]);
+ const divergence=(j,k,up)=>{
+  if(k<0||j-k>lookback*3||!f.Divergences)return 0;
+  const price=up?l:h,delta=price[j]-price[k],a=atr[j];if(!finite(delta,a)||a<=0||Math.abs(delta)<.10*a)return 0;
+  const regular=up?delta<0:delta>0;
+  const score=(x,min)=>finite(x[j],x[k])&&(regular?(up?x[j]>x[k]+min:x[j]<x[k]-min):(up?x[j]<x[k]-min:x[j]>x[k]+min));
+  const w=score(wt,4),r=score(rsi,2);
+  return w&&r?20:w||r?15:0;
+ };
+ function evaluate(can,i){
+  const up=can.side==='buy',j=can.pivot,dir=up?1:-1,q=a[j],current=a[i],scale=atr[j];
+  const waveTurn=directional(wt,i,up),waveZone=up?wt[j]<-20:wt[j]>20,waveCross=finite(wt[i],sig[i])&&(up?wt[i]>sig[i]:wt[i]<sig[i]);
+  const wave=waveTurn&&waveCross?20:waveTurn&&(waveZone||Math.abs(wt[i]-wt[j])>=5)?15:waveTurn||waveZone?8:0;
+  const r=directional(rsi,i,up),m=directional(mfi,i,up),fl=directional(flow,i,up)&&finite(flow[i],fs[i])&&(up?flow[i]>fs[i]:flow[i]<fs[i]);
+  const momentum=(r?6:0)+(m?4:0)+(fl?5:0);
+  const extreme=up?q.low:q.high,dist=dir*(ema20[j]-extreme)/scale;
+  const stretch=Number.isFinite(dist)&&dist>=1?10:Number.isFinite(dist)&&dist>=.35?6:can.amplitude>=amp*1.7?5:0;
+  const range=Math.max(q.high-q.low,1e-9),wick=up?(Math.min(q.open,q.close)-q.low)/range:(q.high-Math.max(q.open,q.close))/range;
+  const reject=wick>=.30||dir*(current.close-q.close)>=.25*scale;
+  const volume=finite(vs[j],q.volume)&&vs[j]>0&&q.volume>=1.15*vs[j];
+  const rejection=(reject?7:0)+(volume?3:0);
+  const parts={structure:25,wave,divergence:can.divergence,momentum,stretch,rejection};
+  return {score:Object.values(parts).reduce((x,y)=>x+y,0),parts,turn:waveTurn||r||fl};
+ }
+ for(let i=0;i<a.length;i++){
+  if(!isConfirmed(a[i]))break;
+  const candidates=[];
+  for(const side of ['buy','sell']){
+   const up=side==='buy',j=fusionSwingPivot(up?l:h,i,left,right,!up);
+   if(j>=0){
+    const k=previous[side];previous[side]=j;
+    const before=up?h.slice(Math.max(0,j-lookback),j):l.slice(Math.max(0,j-lookback),j),extreme=up?l[j]:h[j],opposite=before.length?(up?Math.max(...before):Math.min(...before)):NaN;
+    const movement=atr[j]>0?(up?opposite-extreme:extreme-opposite)/atr[j]:NaN;
+    if(finite(movement,extreme,wt[j],rsi[j],mfi[j])&&movement>=amp&&i-last[side]>=spacing){
+     pending[side]={side,pivot:j,known:i,amplitude:movement,divergence:divergence(j,k,up),earlyEmitted:false,confirmedEmitted:false};
+    }
+   }
+   const can=pending[side];if(!can)continue;
+   if(i>can.known+window||(up?l[i]<l[can.pivot]:h[i]>h[can.pivot])){pending[side]=null;continue}
+   const ev=evaluate(can,i);states.push({i,side,pivot:can.pivot,score:ev.score});if(!ev.turn)continue;
+   const tier=ev.score>=confirmed?'confirmed':ev.score>=early?'early':null;
+   if(!tier||can.confirmedEmitted||tier==='early'&&can.earlyEmitted)continue;
+   candidates.push({can,tier,ev});
+  }
+  // In the unusual case of competing high/low pivots, only the stronger event is emitted.
+  candidates.sort((x,y)=>(y.tier==='confirmed')-(x.tier==='confirmed')||y.ev.score-x.ev.score);
+  if(candidates.length&&!(candidates.length>1&&candidates[0].ev.score===candidates[1].ev.score&&candidates[0].tier===candidates[1].tier)){
+   const {can,tier,ev}=candidates[0];const event={i,time:a[i].time,side:can.side,price:c[i],pivot:can.pivot,pivotTime:a[can.pivot].time,pivotPrice:can.side==='buy'?l[can.pivot]:h[can.pivot],delay:i-can.pivot,score:ev.score,parts:ev.parts,tier,reason:'swing',source:'swing'};
+   signals.push(event);last[can.side]=i;if(tier==='confirmed'){can.confirmedEmitted=true;pending[can.side]=null}else can.earlyEmitted=true;snapshot=event;
+  }
+ }
+ return {signals,snapshot,states,early,confirmed};
+}
+function fusionV6(a,f,weekly,isConfirmed){
+ const classic=fusionEngine(a,f,weekly,isConfirmed),mode=f['Mode Fusion V6']||'Swing';
+ if(mode==='Classique')return {...classic,mode,display:classic.orders,tradeOrders:classic.orders};
+ const swing=fusionSwingEngine(a,f,classic,isConfirmed);
+ const byBar=new Map();const rank=o=>o.source==='swing'?(o.tier==='confirmed'?3:1):2;
+ for(const o of [...(mode==='Hybride'?classic.orders:[]),...swing.signals]){
+  const old=byBar.get(o.i);if(!old||rank(o)>rank(old))byBar.set(o.i,o);
+ }
+ const display=[...byBar.values()].sort((a,b)=>a.i-b.i);
+ return {...classic,mode,swing,display,tradeOrders:display.filter(o=>o.tier!=='early'),preview:mode==='Hybride'?classic.preview:[]};
+}
+// Backtest causal V6: exécution à l'ouverture de la bougie suivante, sans transaction rétroactive.
+function fusionV6Backtest(a,orders,fee,isConfirmed){
+ let cash=1,qty=0,peak=1,drawdown=0,closed=0,wins=0,entryEquity=0,equity=1;const map=new Map(orders.map(o=>[o.i,o]));fee=Math.max(0,Math.min(.02,Number(fee)/100||0));
+ for(let i=0;i<a.length;i++){
+  const q=a[i];if(!isConfirmed(q))break;const o=map.get(i-1);
+  if(o?.side==='buy'&&!qty&&q.open>0){entryEquity=cash;qty=cash*(1-fee)/q.open;cash=0}
+  else if(o?.side==='sell'&&qty&&q.open>0){cash=qty*q.open*(1-fee);qty=0;closed++;if(cash>entryEquity)wins++}
+  equity=cash+qty*q.close*(1-fee);peak=Math.max(peak,equity);drawdown=Math.max(drawdown,1-equity/peak);
+ }
+ return {result:(equity-1)*100,drawdown:drawdown*100,closed,winRate:closed?wins/closed*100:NaN,open:qty>0};
+}
+// Diagnostic a posteriori : pivots de référence 3/3, exclus du moteur de signaux.
+function fusionSwingDiagnostic(a,res,f,isConfirmed){
+ const hi=a.map(q=>q.high),lo=a.map(q=>q.low),refs=[],lookback=fusionInt(f['Swing période amplitude'],3,100),amp=+f['Swing amplitude ATR']||1;
+ let lastClosed=-1;for(let i=0;i<a.length;i++){if(!isConfirmed(a[i]))break;lastClosed=i;for(const side of ['buy','sell']){
+  const up=side==='buy',j=fusionSwingPivot(up?lo:hi,i,3,3,!up);if(j<0||!(res.atr[j]>0))continue;
+  const before=(up?hi:lo).slice(Math.max(0,j-lookback),j);if(!before.length)continue;const move=(up?Math.max(...before)-lo[j]:hi[j]-Math.min(...before))/res.atr[j];if(move>=amp)refs.push({j,side});
+ }}
+ const sigs=res.tradeOrders.filter(o=>o.i<=lastClosed);const used=new Set(),delays=[];let matched=0;
+ for(const ref of refs){let best=-1;for(let k=0;k<sigs.length;k++){const o=sigs[k],delay=o.i-ref.j;if(!used.has(k)&&o.side===ref.side&&delay>=-1&&delay<=4&&(best<0||Math.abs(delay)<Math.abs(sigs[best].i-ref.j)))best=k}if(best>=0){used.add(best);delays.push(sigs[best].i-ref.j);matched++}}
+ return {targets:refs.length,matched,signals:sigs.length,unmatched:sigs.length-matched,delay:delays.length?delays.reduce((x,y)=>x+y,0)/delays.length:NaN};
 }
 function fusionVector(a,f){
  const n=a.length,hi=a.map(q=>q.high),lo=a.map(q=>q.low),vol=a.map(q=>q.volume),av=fusionSma(vol,fusionInt(f['Vector période volume'],5)),p=fusionInt(f['Vector pivots'],2,20);
@@ -2095,18 +2198,29 @@ function fusionBacktest(a,orders,fee,isConfirmed){
 function fusionClosed(q){return dualEnd(q.time,tf)<=Date.now()/1000}
 function fusionDashboard(f,res,a){
  let el=$('fusionDashboard');if(!el){el=document.createElement('div');el.id='fusionDashboard';el.className='historyReadout';el.hidden=true;$('tradeRead').before(el)}
- if(!res||!f['Tableau décisionnel']&&!f['Afficher backtest']){el.hidden=true;return}
+ if(!res||!f['Tableau décisionnel']&&!f['Afficher backtest']&&!f['Swing diagnostic historique']){el.hidden=true;return}
  el.hidden=false;el.replaceChildren();const pct=x=>Number.isFinite(x)?x.toLocaleString('fr-CA',{maximumFractionDigits:1})+' %':'N/D',num=x=>Number.isFinite(x)?x.toFixed(1):'N/D';
- const head=document.createElement('strong');head.textContent='Fusion pro · '+(res.snapshot?.closed?'dernière clôture':'bougie en cours');el.append(head);
+ const head=document.createElement('strong');head.textContent='Fusion pro V6 · '+res.mode+' · '+(res.snapshot?.closed?'dernière clôture':'bougie en cours');el.append(head);
  const coverage=document.createElement('small');coverage.textContent=a.length+' bougies chargées · Coinbase BTC-USD · '+(units[tf][0]<86400&&dualDailyLoading?'Historique Weekly en cours de chargement; signaux et résultats provisoires.':units[tf][0]<86400&&dualDailyError?'Historique quotidien indisponible, filtre Weekly incomplet.':tf==='1M'?'Weekly aligné sur la semaine précédant l’ouverture mensuelle.':'Weekly : dernière semaine complète et clôturée.');el.append(coverage);
  const grid=document.createElement('div');grid.className='fusionStats';el.append(grid);
  const cell=(label,value,color)=>{const box=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong');small.textContent=label;strong.textContent=value;if(color)strong.style.color=color;box.append(small,strong);grid.append(box)};
- const q=res.snapshot;if(q&&f['Tableau décisionnel']){
+ const q=res.snapshot;if(res.swing&&f['Tableau décisionnel']){
+  const sw=res.swing,ev=sw.snapshot;
+  cell('Seuils Swing',sw.early+' · '+sw.confirmed+' / 100');
+  cell('Dernier retournement',ev?(ev.side==='buy'?'Achat':'Vente')+' · '+(ev.tier==='confirmed'?'Confirmé':'Précoce')+' · '+ev.score+'/100':'En attente',ev?.side==='buy'?'#65d88b':ev?'#ff826d':undefined);
+  cell('Délai après pivot',ev?ev.delay+' bougie(s)':'N/D');cell('Points précoces',String(sw.signals.filter(o=>o.tier==='early').length));cell('Points confirmés',String(sw.signals.filter(o=>o.tier==='confirmed').length));
+ }
+ if(q&&f['Tableau décisionnel']&&res.mode!=='Swing'){
   cell('Score haussier',q.bs+' / 100 · seuil '+q.entry,'#65d88b');cell('Score baissier',q.ss+' / 100 · seuil '+q.exit,'#ff826d');
   let last=res.lastConfirmed,stat=q.preview?'LIVE '+(q.preview.side==='buy'?'achat':'vente'):last?.signal?(last.signal.side==='buy'?'Achat':'Vente '+last.signal.reason):q.held?'En position':'En attente';
   cell('État du moteur',stat);cell('Weekly confirmé',q.wk?q.wb?'Haussier':q.wr?'Baissier':'Neutre':'Historique insuffisant');cell('ADX / volume relatif',num(q.adx)+' / '+num(q.vr)+'×');cell('Confirmations achat / vente',q.bc+' / '+q.sc+' · min '+q.req);
  }
- if(f['Afficher backtest']){const b=fusionBacktest(a,res.orders,f['Frais backtest (%)'],fusionClosed);cell('Rendement simulé',pct(b.result),b.result>=0?'#65d88b':'#ff826d');cell('Drawdown max (clôtures)',pct(b.drawdown));cell('Trades clôturés',String(b.closed));cell('Trades gagnants',pct(b.winRate));cell('Position ouverte',b.open?'Oui':'Non');const note=document.createElement('small');note.textContent='Simulation long-only sur l’historique chargé, entrée/sortie à la clôture, frais par côté '+f['Frais backtest (%)']+' %, position ouverte valorisée net de frais de sortie. Sans glissement ni fiscalité. Aucun signal LIVE ou Vector inclus.';el.append(note)}
+ if(res.swing&&f['Swing diagnostic historique']){
+  const classic=fusionSwingDiagnostic(a,{...res,tradeOrders:res.orders},f,fusionClosed),swing=fusionSwingDiagnostic(a,{...res,tradeOrders:res.swing.signals.filter(o=>o.tier==='confirmed')},f,fusionClosed);
+  cell('Pivots détectés (Classique)',classic.matched+' / '+classic.targets);cell('Pivots détectés (Swing)',swing.matched+' / '+swing.targets);
+  cell('Hors cible (Classique / Swing)',classic.unmatched+' / '+swing.unmatched);cell('Retard moyen (Classique / Swing)',num(classic.delay)+' / '+num(swing.delay)+' bougie(s)');
+  if(res.mode==='Hybride'){const d=fusionSwingDiagnostic(a,res,f,fusionClosed);cell('Pivots détectés (Hybride)',d.matched+' / '+d.targets);cell('Hors cible / retard (Hybride)',d.unmatched+' / '+num(d.delay));}const note=document.createElement('small');note.textContent='Diagnostic historique sur pivots 3/3 et amplitude ATR. Correspondance −1 à +4 bougies. Références calculées après coup uniquement pour l’évaluation, pas pour les signaux. Ne correspond pas aux annotations manuelles.';el.append(note)}
+ if(f['Afficher backtest']){const b=res.mode==='Classique'?fusionBacktest(a,res.orders,f['Frais backtest (%)'],fusionClosed):fusionV6Backtest(a,res.tradeOrders,f['Frais backtest (%)'],fusionClosed);cell('Rendement simulé',pct(b.result),b.result>=0?'#65d88b':'#ff826d');cell('Drawdown max (clôtures)',pct(b.drawdown));cell('Trades clôturés',String(b.closed));cell('Trades gagnants',pct(b.winRate));cell('Position ouverte',b.open?'Oui':'Non');const note=document.createElement('small');note.textContent='Simulation long-only sur l’historique chargé, '+(res.mode==='Classique'?'entrée/sortie à la clôture':'exécution à l’ouverture suivante, signaux confirmés seulement')+', frais par côté '+f['Frais backtest (%)']+' %, position ouverte valorisée net de frais de sortie. Sans glissement ni fiscalité. Aucun signal LIVE ou Vector inclus.';el.append(note)}
 }
 
 function renderAdded(a,future){
@@ -2118,11 +2232,17 @@ function renderAdded(a,future){
  if(flags[fusionName]&&n){
   if(units[tf][0]<86400&&!dualDaily.size)dualLoadDaily();
   const weekly=fusionWeeklyData(a);
-  res=fusionEngine(a,f,weekly,fusionClosed);
-  for(const o of res.orders)if(o.side==='buy'?f.Achats:f.Ventes)marks.push({time:o.time,position:o.side==='buy'?'belowBar':'aboveBar',shape:'circle',color:f[o.side==='buy'?'Couleur achat':'Couleur vente']});
+  res=fusionV6(a,f,weekly,fusionClosed);
+  for(const o of res.display){
+   if(!(o.side==='buy'?f.Achats:f.Ventes))continue;
+   const swing=o.source==='swing',early=o.tier==='early';
+   if(swing&&(early?!f['Swing points précoces']:!f['Swing points confirmés']))continue;
+   const color=f[o.side==='buy'?'Couleur achat':'Couleur vente'];
+   marks.push({time:o.time,position:o.side==='buy'?'belowBar':'aboveBar',shape:'circle',color:swing&&early?color+'a6':color,...(swing?{size:early?f['Swing taille précoce']:f['Swing taille confirmé'],...(f['Swing afficher scores']?{text:o.score+' · '+(early?'P':'C')}: {})}:{})});
+  }
   for(const o of res.preview)if(o.side==='buy'?f.Achats:f.Ventes)marks.push({time:o.time,position:o.side==='buy'?'belowBar':'aboveBar',shape:'circle',color:f[o.side==='buy'?'Couleur achat':'Couleur vente']+'a6',text:'LIVE'});
   const {e50,e200,trail}=res;
-  if(f['EMA 50/200']){line('fe50',e50,f['Couleur EMA 50'],f['Épaisseur EMA 50']);line('fe200',e200,f['Couleur EMA 200'],f['Épaisseur EMA 200'])}if(f['Stop suiveur'])line('ftrail',trail,f['Couleur Stop suiveur'],f['Épaisseur Stop suiveur']);for(let j=1;j<=4;j++)if(f['Afficher MA '+j])line('fusionMA'+j,mid2Average(c,Math.max(1,Math.round(f['Période MA '+j])),f['Type MA '+j],volume),f['Couleur MA '+j],f['Épaisseur MA '+j]);if(f['Bandes Weekly']&&(!f['Weekly uniquement 1D']||tf==='1D')){line('fusionWeeklySMA',weekly.map(q=>q.sma),f['Couleur SMA 20 Weekly'],f['Épaisseur SMA 20 Weekly']);line('fusionWeeklyEMA',weekly.map(q=>q.ema),f['Couleur EMA 21 Weekly'],f['Épaisseur EMA 21 Weekly'])}
+  if(f['EMA 50/200']){line('fe50',e50,f['Couleur EMA 50'],f['Épaisseur EMA 50']);line('fe200',e200,f['Couleur EMA 200'],f['Épaisseur EMA 200'])}if(f['Stop suiveur']&&res.mode!=='Swing')line('ftrail',trail,f['Couleur Stop suiveur'],f['Épaisseur Stop suiveur']);for(let j=1;j<=4;j++)if(f['Afficher MA '+j])line('fusionMA'+j,mid2Average(c,Math.max(1,Math.round(f['Période MA '+j])),f['Type MA '+j],volume),f['Couleur MA '+j],f['Épaisseur MA '+j]);if(f['Bandes Weekly']&&(!f['Weekly uniquement 1D']||tf==='1D')){line('fusionWeeklySMA',weekly.map(q=>q.sma),f['Couleur SMA 20 Weekly'],f['Épaisseur SMA 20 Weekly']);line('fusionWeeklyEMA',weekly.map(q=>q.ema),f['Couleur EMA 21 Weekly'],f['Épaisseur EMA 21 Weekly'])}
   if(f['Vector activé']){
    const v=fusionVector(a,f);vectorColors=v.colors;
    if(f['Vector afficher lignes']){line('fusionVectorDown',v.down,f['Couleur Vector haussier'],f['Épaisseur Vector haussier']);line('fusionVectorUp',v.up,f['Couleur Vector baissier'],f['Épaisseur Vector baissier'])}
