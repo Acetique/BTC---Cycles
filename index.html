@@ -1843,18 +1843,22 @@ const fusionDefaults={'Sensibilité (0 précoce, 1 équilibré, 2 confirmé)':1,
 Object.assign(fusionDefaults,{'Profil marché':'AUTO','Filtre Weekly':true,'Signaux LIVE':false,'Tableau décisionnel':true,'Afficher backtest':false,'Frais backtest (%)':0.1,'Vector activé':false,'Vector pivots':5,'Vector période volume':20,'Vector multiplicateur volume':1.5,'Vector ratio corps':0.6,'Vector afficher lignes':true,'Vector afficher signaux':true,'Couleur Vector haussier':'#00ff00','Couleur Vector baissier':'#ff0000','Style Vector haussier':'Continue','Style Vector baissier':'Continue','Épaisseur Vector haussier':2,'Épaisseur Vector baissier':2});
 Object.assign(fusionDefaults,{'Mode Fusion V6':'Swing','Swing pivot gauche':4,'Swing pivot droit':1,'Swing période amplitude':12,'Swing amplitude ATR':2,'Swing écart même direction':4,'Swing écart global':3,'Swing retournement minimum ATR':0.8,'Swing seuil précoce':55,'Swing seuil confirmé':80,'Swing seuil achat':65,'Swing amplitude achat ATR':1.8,'Swing rebond achat ATR':0.75,'Swing fenêtre achat':5,'Swing filtre répétitions ATR':1.8,'Swing baisse achat (%)':16,'Swing fenêtre confirmation':2,'Swing points précoces':false,'Swing points confirmés':true,'Swing taille précoce':0.6,'Swing taille confirmé':1.5,'Swing afficher scores':false,'Swing diagnostic historique':false});
 // Paramètres indépendants réservés à l'unité 1D. Aucun changement du profil 1W.
-const fusionDailyDefaults={'Daily filtre dédié':true,'Daily pivot gauche':10,'Daily pivot droit':3,'Daily période amplitude':30,'Daily amplitude ATR':3.5,'Daily amplitude achat ATR':3.2,'Daily écart même direction':14,'Daily écart global':9,'Daily seuil achat':72,'Daily seuil confirmé':82,'Daily retournement minimum ATR':1.1,'Daily rebond achat ATR':1,'Daily filtre répétitions ATR':2.5,'Daily fenêtre achat':5,'Daily fenêtre confirmation':2,'Daily baisse achat (%)':16,'Daily seuil précoce':55,'Daily points précoces':false};
-Object.assign(fusionDefaults,fusionDailyDefaults);
+const fusionDailyDefaults={'Daily filtre dédié':true,'Daily moteur':'Structure','Daily pivot gauche':10,'Daily pivot droit':3,'Daily période amplitude':30,'Daily amplitude ATR':3.5,'Daily amplitude achat ATR':3.2,'Daily écart même direction':14,'Daily écart global':9,'Daily seuil achat':72,'Daily seuil confirmé':82,'Daily retournement minimum ATR':1.1,'Daily rebond achat ATR':1,'Daily filtre répétitions ATR':2.5,'Daily fenêtre achat':5,'Daily fenêtre confirmation':2,'Daily baisse achat (%)':16,'Daily seuil précoce':55,'Daily points précoces':false};
+const fusionStructureDefaults={'Structure 1D pivot gauche':8,'Structure 1D pivot droit':2,'Structure 1D période amplitude':24,'Structure 1D période locale':10,'Structure 1D amplitude minimale ATR':3.2,'Structure 1D amplitude locale ATR':2,'Structure 1D retournement ATR':1.8,'Structure 1D bonus contre-tendance ATR':.3,'Structure 1D reprise clôture ATR':.2,'Structure 1D variation RSI':4,'Structure 1D variation WaveTrend':8,'Structure 1D cassure bougies':2,'Structure 1D mouvement entre répétitions ATR':2.8,'Structure 1D nouvel extrême ATR':1.2,'Structure 1D écart global':5,'Structure 1D attente maximale':12,'Structure 1D capitulation':true};
+Object.assign(fusionDefaults,fusionDailyDefaults,fusionStructureDefaults);
 function fusionFrameSettings(f,frame){
  if(frame!=='1D'||!(f['Daily filtre dédié']??fusionDailyDefaults['Daily filtre dédié']))return f;
  const effective={...f};
- for(const [key,value] of Object.entries(fusionDailyDefaults))if(key!=='Daily filtre dédié')effective['Swing '+key.slice(6)]=f[key]??value;
+ for(const [key,value] of Object.entries(fusionDailyDefaults))if(!['Daily filtre dédié','Daily moteur'].includes(key))effective['Swing '+key.slice(6)]=f[key]??value;
+ effective._dailyStructure=(f['Daily moteur']??'Structure')==='Structure';
+ if(effective._dailyStructure)effective['Swing points précoces']=false;
  return effective;
 }
-const fusionChoices={'Profil marché':['AUTO','BTC','CRYPTO','ACTION','ETF / INDICE'],'Mode Fusion V6':['Classique','Swing','Hybride']};
+const fusionChoices={'Daily moteur':['Structure','Swing V6.3'],'Profil marché':['AUTO','BTC','CRYPTO','ACTION','ETF / INDICE'],'Mode Fusion V6':['Classique','Swing','Hybride']};
 const fusionLimits={'Sensibilité (0 précoce, 1 équilibré, 2 confirmé)':[0,2,1],'Barres entre signaux':[1,5000,1],'WT Channel':[2,5000,1],'WT Average':[2,5000,1],'WT Signal':[1,5000,1],RSI:[2,5000,1],MFI:[2,5000,1],'Lissage momentum':[1,5000,1],Pivot:[2,10,1],'Validité divergence':[1,5000,1],'Stop ATR':[.5,100,.25],'Activation ATR':[0,100,.25],'Marge EMA ATR':[0,100,.05],'Frais backtest (%)':[0,2,.05],'Vector pivots':[2,20,1],'Vector période volume':[5,5000,1],'Vector multiplicateur volume':[1,100,.1],'Vector ratio corps':[.1,1,.05]};
 Object.assign(fusionLimits,{'Swing pivot gauche':[1,15,1],'Swing pivot droit':[1,10,1],'Swing période amplitude':[3,100,1],'Swing amplitude ATR':[.25,5,.25],'Swing écart même direction':[1,50,1],'Swing écart global':[1,50,1],'Swing retournement minimum ATR':[0,3,.05],'Swing seuil achat':[30,100,1],'Swing amplitude achat ATR':[.25,5,.05],'Swing rebond achat ATR':[0,3,.05],'Swing fenêtre achat':[0,12,1],'Swing filtre répétitions ATR':[0,5,.1],'Swing baisse achat (%)':[0,50,1],'Swing seuil précoce':[30,100,1],'Swing seuil confirmé':[30,100,1],'Swing fenêtre confirmation':[0,12,1],'Swing taille précoce':[.2,3,.1],'Swing taille confirmé':[.2,3,.1]});
 for(const key of Object.keys(fusionDailyDefaults)){const swingKey='Swing '+key.slice(6);if(fusionLimits[swingKey])fusionLimits[key]=fusionLimits[swingKey];}
+Object.assign(fusionLimits,{'Structure 1D pivot gauche':[2,30,1],'Structure 1D pivot droit':[1,10,1],'Structure 1D période amplitude':[5,100,1],'Structure 1D période locale':[3,50,1],'Structure 1D amplitude minimale ATR':[.5,10,.1],'Structure 1D amplitude locale ATR':[.5,8,.1],'Structure 1D retournement ATR':[.5,5,.1],'Structure 1D bonus contre-tendance ATR':[0,3,.1],'Structure 1D reprise clôture ATR':[0,2,.05],'Structure 1D variation RSI':[0,30,1],'Structure 1D variation WaveTrend':[0,60,1],'Structure 1D cassure bougies':[1,10,1],'Structure 1D mouvement entre répétitions ATR':[0,10,.1],'Structure 1D nouvel extrême ATR':[0,5,.1],'Structure 1D écart global':[1,30,1],'Structure 1D attente maximale':[2,40,1]});
 function fusionLimit(k){return fusionLimits[k]||(k.startsWith('Épaisseur')?[1,4,1]:[1,5000,1])}
 for(let i=1;i<=4;i++){const defaults=[50,100,200,355],colors=['#ffff00','#00ffff','#ff00ff','#808080'];fusionDefaults['Afficher MA '+i]=false;fusionDefaults['Période MA '+i]=defaults[i-1];fusionDefaults['Type MA '+i]='SMA';fusionChoices['Type MA '+i]=['SMA','EMA','WMA','SMMA (RMA)','VWMA','HMA'];fusionDefaults['Couleur MA '+i]=colors[i-1];fusionDefaults['Épaisseur MA '+i]=2;fusionDefaults['Style MA '+i]='Continue'}Object.assign(fusionDefaults,{'Bandes Weekly':false,'Weekly uniquement 1D':true,'Couleur SMA 20 Weekly':'#008080','Couleur EMA 21 Weekly':'#800080','Épaisseur SMA 20 Weekly':2,'Épaisseur EMA 21 Weekly':2,'Style SMA 20 Weekly':'Continue','Style EMA 21 Weekly':'Continue'});
 const overlayCfg={}, overlaySeries={};
@@ -1885,9 +1889,9 @@ function cqFusionDefaultsSnapshot(current,defaults){
  if(!preset){preset={...current};try{localStorage.setItem(cqFusionDefaultKey,JSON.stringify(preset))}catch{}}
  return {...defaults,...preset};
 }
-function cfgOverlay(name,defaults){if(!overlayCfg[name]){let saved={};try{saved=JSON.parse(localStorage.getItem(cqOverlayStorageName(name))||'{}')}catch{}if(name===fusionName)saved=cqFusionSwingSelectiveMigration(saved);overlayCfg[name]={...defaults,...saved};for(const [k,v] of Object.entries(defaults)){if(typeof v==='number'){const [min,max,step]=fusionLimit(k),x=Number(overlayCfg[name][k]);overlayCfg[name][k]=Number.isFinite(x)?Math.max(min,Math.min(max,step===1?Math.round(x):x)):v}else if(typeof v==='boolean'&&typeof overlayCfg[name][k]!=='boolean')overlayCfg[name][k]=v;else if(fusionChoices[k]&&!fusionChoices[k].includes(overlayCfg[name][k]))overlayCfg[name][k]=v}let resetDefaults=name===fusionName?cqFusionDefaultsSnapshot(overlayCfg[name],defaults):{...defaults};const d=document.createElement('dialog');d.className='cqIndicatorDialog';const h=document.createElement('h3');h.textContent=name+' — Paramètres';d.append(h);const body=document.createElement('div');body.className='cqDialogContent';d.append(body);if(name===fusionName){const note=document.createElement('small');note.textContent='V6.3 Swing : le profil Daily dédié filtre les petits retournements sur 1D. Les réglages Swing communs restent inchangés en 1W et sur les autres unités. Désactiver « Daily filtre dédié » rétablit les réglages communs sur 1D. Critères achat et vente distincts. Un rebond de prix et une reprise du momentum valident les creux, même sans divergence. Les sommets exigent un repli et un affaiblissement du momentum. Le « Swing seuil confirmé » concerne les ventes ; « Swing seuil achat » concerne les achats. Les points précoces restent facultatifs. Affichage à la clôture de confirmation, sans déplacement rétroactif.';body.append(note)}const controls=new Map(),groups=new Map();for(const [k,v] of Object.entries(defaults)){const group=k.startsWith('Daily ')?'1D — Swing sélectif':k==='Mode Fusion V6'||k.startsWith('Swing ')?'V6 — Retournements Swing':k.includes('Vector')?'Trendline Breakout Vector':k.includes('backtest')||k==='Tableau décisionnel'?'Tableau et backtest':/\bMA [1-4]$/.test(k)?'Moyennes mobiles supplémentaires':k.includes('Weekly')&&!k.includes('strict')?'Bandes Weekly':/^(Style |Couleur |Épaisseur )/.test(k)||k==='EMA 50/200'||k==='Stop suiveur'?'Style et lignes':/^(WT |RSI$|MFI$|Lissage)/.test(k)?'Calcul des indicateurs':/^(Stop ATR|Activation ATR|Marge EMA ATR|Sortie rapide)/.test(k)?'Gestion du stop':'Signaux et filtres';if(!groups.has(group)){const g=document.createElement('details');g.open=['1D — Swing sélectif','V6 — Retournements Swing','Signaux et filtres','Style et lignes'].includes(group);const h=document.createElement('summary');h.textContent=group;g.append(h);body.append(g);groups.set(group,g)}const label=document.createElement('label');label.style.cssText='display:flex;justify-content:space-between;gap:12px;padding:6px';label.textContent=k;let el=k.startsWith('Style ')?cqLineStyleSelect(overlayCfg[name][k]):document.createElement(fusionChoices[k]?'select':'input');if(fusionChoices[k]){for(const v of fusionChoices[k])el.add(new Option(v,v))}else if(!k.startsWith('Style '))el.type=typeof v==='boolean'?'checkbox':typeof v==='number'?'number':'color';if(typeof v==='boolean')el.checked=overlayCfg[name][k];else el.value=overlayCfg[name][k];if(typeof v==='number'){const [min,max,step]=fusionLimit(k);el.step=step;el.min=min;el.max=max}el.onchange=()=>{overlayCfg[name][k]=typeof v==='boolean'?el.checked:typeof v==='number'?Math.max(Number(el.min),Math.min(Number(el.max),Number.isFinite(Number(el.value))?Number(el.value):v)):el.value;try{localStorage.setItem(cqOverlayStorageName(name),JSON.stringify(overlayCfg[name]))}catch{}if(chart)render()};label.append(el);groups.get(group).append(label);controls.set(k,el)}if(name===fusionName&&groups.has('1D — Swing sélectif')){
+function cfgOverlay(name,defaults){if(!overlayCfg[name]){let saved={};try{saved=JSON.parse(localStorage.getItem(cqOverlayStorageName(name))||'{}')}catch{}if(name===fusionName)saved=cqFusionSwingSelectiveMigration(saved);overlayCfg[name]={...defaults,...saved};for(const [k,v] of Object.entries(defaults)){if(typeof v==='number'){const [min,max,step]=fusionLimit(k),x=Number(overlayCfg[name][k]);overlayCfg[name][k]=Number.isFinite(x)?Math.max(min,Math.min(max,step===1?Math.round(x):x)):v}else if(typeof v==='boolean'&&typeof overlayCfg[name][k]!=='boolean')overlayCfg[name][k]=v;else if(fusionChoices[k]&&!fusionChoices[k].includes(overlayCfg[name][k]))overlayCfg[name][k]=v}let resetDefaults=name===fusionName?cqFusionDefaultsSnapshot(overlayCfg[name],defaults):{...defaults};const d=document.createElement('dialog');d.className='cqIndicatorDialog';const h=document.createElement('h3');h.textContent=name+' — Paramètres';d.append(h);const body=document.createElement('div');body.className='cqDialogContent';d.append(body);if(name===fusionName){const note=document.createElement('small');note.textContent='V6.4 : en 1D, le moteur Structure confirme les retournements par le prix, la volatilité et le momentum, avec une règle de capitulation. Les réglages « Structure 1D » sont utilisés uniquement par ce moteur (signaux confirmés seulement). Sélectionner « Swing V6.3 » pour utiliser les anciens réglages Daily. Les réglages Swing communs restent inchangés en 1W et sur les autres unités. Désactiver « Daily filtre dédié » rétablit les réglages communs sur 1D. Critères achat et vente distincts. Un rebond de prix et une reprise du momentum valident les creux, même sans divergence. Les sommets exigent un repli et un affaiblissement du momentum. Le « Swing seuil confirmé » concerne les ventes ; « Swing seuil achat » concerne les achats. Les points précoces restent facultatifs. Affichage à la clôture de confirmation, sans déplacement rétroactif.';body.append(note)}const controls=new Map(),groups=new Map();for(const [k,v] of Object.entries(defaults)){const group=k.startsWith('Structure 1D ')?'1D — Structure du prix':k.startsWith('Daily ')?'1D — Swing sélectif':k==='Mode Fusion V6'||k.startsWith('Swing ')?'V6 — Retournements Swing':k.includes('Vector')?'Trendline Breakout Vector':k.includes('backtest')||k==='Tableau décisionnel'?'Tableau et backtest':/\bMA [1-4]$/.test(k)?'Moyennes mobiles supplémentaires':k.includes('Weekly')&&!k.includes('strict')?'Bandes Weekly':/^(Style |Couleur |Épaisseur )/.test(k)||k==='EMA 50/200'||k==='Stop suiveur'?'Style et lignes':/^(WT |RSI$|MFI$|Lissage)/.test(k)?'Calcul des indicateurs':/^(Stop ATR|Activation ATR|Marge EMA ATR|Sortie rapide)/.test(k)?'Gestion du stop':'Signaux et filtres';if(!groups.has(group)){const g=document.createElement('details');g.open=['1D — Structure du prix','1D — Swing sélectif','V6 — Retournements Swing','Signaux et filtres','Style et lignes'].includes(group);const h=document.createElement('summary');h.textContent=group;g.append(h);body.append(g);groups.set(group,g)}const label=document.createElement('label');label.style.cssText='display:flex;justify-content:space-between;gap:12px;padding:6px';label.textContent=k;let el=k.startsWith('Style ')?cqLineStyleSelect(overlayCfg[name][k]):document.createElement(fusionChoices[k]?'select':'input');if(fusionChoices[k]){for(const v of fusionChoices[k])el.add(new Option(v,v))}else if(!k.startsWith('Style '))el.type=typeof v==='boolean'?'checkbox':typeof v==='number'?'number':'color';if(typeof v==='boolean')el.checked=overlayCfg[name][k];else el.value=overlayCfg[name][k];if(typeof v==='number'){const [min,max,step]=fusionLimit(k);el.step=step;el.min=min;el.max=max}el.onchange=()=>{overlayCfg[name][k]=typeof v==='boolean'?el.checked:typeof v==='number'?Math.max(Number(el.min),Math.min(Number(el.max),Number.isFinite(Number(el.value))?Number(el.value):v)):el.value;try{localStorage.setItem(cqOverlayStorageName(name),JSON.stringify(overlayCfg[name]))}catch{}if(chart)render()};label.append(el);groups.get(group).append(label);controls.set(k,el)}if(name===fusionName&&groups.has('1D — Swing sélectif')){
  const resetDaily=document.createElement('button');resetDaily.type='button';resetDaily.textContent='Valeurs d’usine 1D';
- resetDaily.onclick=()=>{for(const [k,v] of Object.entries(fusionDailyDefaults)){overlayCfg[name][k]=v;const input=controls.get(k);if(typeof v==='boolean')input.checked=v;else input.value=v}try{localStorage.setItem(cqOverlayStorageName(name),JSON.stringify(overlayCfg[name]))}catch{}if(chart)render()};
+ resetDaily.onclick=()=>{for(const [k,v] of Object.entries({...fusionDailyDefaults,...fusionStructureDefaults})){overlayCfg[name][k]=v;const input=controls.get(k);if(typeof v==='boolean')input.checked=v;else input.value=v}try{localStorage.setItem(cqOverlayStorageName(name),JSON.stringify(overlayCfg[name]))}catch{}if(chart)render()};
  groups.get('1D — Swing sélectif').append(resetDaily);
 }
 const reset=document.createElement('button');reset.type='button';reset.textContent='Valeurs par défaut';reset.onclick=()=>{overlayCfg[name]={...resetDefaults};for(const k of Object.keys(defaults)){const v=resetDefaults[k],input=controls.get(k);if(typeof v==='boolean')input.checked=v;else input.value=v}try{localStorage.setItem(cqOverlayStorageName(name),JSON.stringify(overlayCfg[name]))}catch{}if(chart)render()};const footer=document.createElement('div');footer.className='cqDialogFooter';footer.append(reset);if(name===fusionName){const saveDefault=document.createElement('button');saveDefault.type='button';saveDefault.textContent='Enregistrer comme valeurs par défaut';saveDefault.onclick=()=>{resetDefaults={...overlayCfg[name]};try{localStorage.setItem(cqFusionDefaultKey,JSON.stringify(resetDefaults));saveDefault.textContent='Valeurs par défaut enregistrées'}catch{saveDefault.textContent='Non enregistré (stockage indisponible)'}};footer.append(saveDefault)}const ok=document.createElement('button');ok.type='button';ok.textContent='OK';ok.onclick=()=>d.close();footer.append(ok);d.append(footer);fold.append(d);cqOverlaySettings[name]=()=>{if(!d.open)d.showModal()}}return overlayCfg[name]}
@@ -2198,10 +2202,51 @@ function fusionSwingEngine(a,f,base,isConfirmed){
  }
  return {signals,snapshot,states,early,confirmed};
 }
+// Daily V6.4 : pivots locaux, amplitude ATR et cassure confirmée, sans recours aux bougies futures.
+function fusionDailyStructure(a,f,b,isConfirmed){
+ const conf=k=>Number(f['Structure 1D '+k]??fusionStructureDefaults['Structure 1D '+k]);
+ const p={left:conf('pivot gauche'),right:conf('pivot droit'),lookback:conf('période amplitude'),local:conf('période locale'),leg:conf('amplitude minimale ATR'),localLeg:conf('amplitude locale ATR'),rev:conf('retournement ATR'),extra:conf('bonus contre-tendance ATR'),rec:conf('reprise clôture ATR'),rsi:conf('variation RSI'),wt:conf('variation WaveTrend'),breakN:conf('cassure bougies'),repeat:conf('mouvement entre répétitions ATR'),fresh:conf('nouvel extrême ATR'),space:conf('écart global'),maxAge:conf('attente maximale'),deep:f['Structure 1D capitulation']!==false};
+ const {atr,rsi,wt,e50}=b,hi=a.map(q=>q.high),lo=a.map(q=>q.low),signals=[],states=[],pending={buy:null,sell:null},lastBy={buy:null,sell:null};
+ let last=-Infinity,lastSide=null;
+ const score=(q,rev,mi,wi,br,deep)=>Math.min(100,Math.round(20+Math.min(25,q.leg*5)+Math.min(25,rev*10)+Math.min(20,Math.max(0,mi)*2+Math.max(0,wi)*.5)+(br?10:0)+(deep?5:0)));
+ for(let i=0;i<a.length;i++){
+  if(!isConfirmed(a[i]))break;
+  const candidates=[];
+  for(const side of ['buy','sell']){
+   const up=side==='buy',d=up?1:-1,j=fusionSwingPivot(up?lo:hi,i,p.left,p.right,!up);
+   if(j>=0&&atr[j]>0){
+    const price=up?lo[j]:hi[j],scale=atr[j],before=a.slice(Math.max(0,j-p.lookback),j),opp=up?Math.max(...before.map(q=>q.high)):Math.min(...before.map(q=>q.low)),leg=d*(opp-price)/scale;
+    const loc=a.slice(Math.max(0,j-p.local),j),localMove=d*((up?Math.max(...loc.map(q=>q.high)):Math.min(...loc.map(q=>q.low)))-price)/scale;
+    if(leg>=p.leg&&localMove>=p.localLeg){
+     const prior=lastBy[side];let repeat=true;
+     if(prior&&lastSide===side){const between=a.slice(prior.pivot+1,j),exc=between.length?d*((up?Math.max(...between.map(q=>q.high)):Math.min(...between.map(q=>q.low)))-prior.pivotPrice)/atr[prior.pivot]:0;
+      const fresh=-d*(price-prior.pivotPrice)/scale;repeat=exc>=p.repeat||fresh>=p.fresh&&localMove>=p.localLeg;}
+     if(repeat)pending[side]={j,price,scale,leg,localMove};
+    }
+   }
+   const q=pending[side];if(!q)continue;
+   if(i-q.j>p.maxAge||d*((up?lo[i]:hi[i])-q.price)<0){pending[side]=null;continue}
+   const rev=d*(a[i].close-q.price)/q.scale,rec=d*(a[i].close-a[q.j].close)/q.scale,against=up?a[i].close<e50[i]&&e50[i]<e50[Math.max(0,i-5)]:a[i].close>e50[i]&&e50[i]>e50[Math.max(0,i-5)];
+   const minRev=p.rev+(against?p.extra:0),mi=d*(rsi[i]-rsi[q.j]),wi=d*(wt[i]-wt[q.j]),mom=mi>=p.rsi||wi>=p.wt;
+   const prev=a.slice(Math.max(q.j,i-p.breakN),i),br=prev.length>0&&d*(a[i].close-(up?Math.max(...prev.map(v=>v.high)):Math.min(...prev.map(v=>v.low))))>=0;
+   const direction=d*(a[i].close-a[i-1]?.close)>0;
+   const deep=p.deep&&up&&q.leg>=4&&rsi[q.j]<=35&&wt[q.j]<=-55&&rev>=1.8&&wi>=8&&mi>=-2&&((a[q.j].close-q.price)/q.scale>=1||rec>=p.rec)&&direction;
+   const quality=score(q,rev,mi,wi,br,deep);states.push({i,side,pivot:q.j,score:quality});
+   if(i-last>=p.space&&(deep||rev>=minRev&&rec>=p.rec&&mom&&direction&&(br||rev>=minRev+.5))){
+    candidates.push({i,time:a[i].time,pivot:q.j,pivotTime:a[q.j].time,pivotPrice:q.price,side,tier:'confirmed',delay:i-q.j,score:quality,rank:rev+q.leg,price:a[i].close,reason:deep?'capitulation':'structure',source:'swing'});
+   }
+  }
+  if(candidates.length){
+   candidates.sort((x,y)=>y.rank-x.rank);
+   const {rank,...event}=candidates[0];signals.push(event);last=i;lastSide=event.side;lastBy[event.side]=event;pending[event.side]=null;
+  }
+ }
+ return {signals,states,snapshot:signals.at(-1)||null,structure:true};
+}
 function fusionV6(a,f,weekly,isConfirmed){
  const classic=fusionEngine(a,f,weekly,isConfirmed),mode=f['Mode Fusion V6']||'Swing';
  if(mode==='Classique')return {...classic,mode,display:classic.orders,tradeOrders:classic.orders};
- const swing=fusionSwingEngine(a,f,classic,isConfirmed);
+ const swing=f._dailyStructure?fusionDailyStructure(a,f,classic,isConfirmed):fusionSwingEngine(a,f,classic,isConfirmed);
  const byBar=new Map();const rank=o=>o.source==='swing'?(o.tier==='confirmed'?3:1):2;
  for(const o of [...(mode==='Hybride'?classic.orders:[]),...swing.signals]){
   const old=byBar.get(o.i);if(!old||rank(o)>rank(old))byBar.set(o.i,o);
@@ -2221,6 +2266,23 @@ function fusionV6Backtest(a,orders,fee,isConfirmed){
  return {result:(equity-1)*100,drawdown:drawdown*100,closed,winRate:closed?wins/closed*100:NaN,open:qty>0};
 }
 // Diagnostic a posteriori : pivots de référence 3/3, exclus du moteur de signaux.
+function fusionDailyReference(a,res,isConfirmed){
+ const hi=a.map(q=>q.high),lo=a.map(q=>q.low),refs=[];let end=0;
+ while(end<a.length&&isConfirmed(a[end]))end++;
+ for(let j=24;j+12<end;j++)for(const side of ['buy','sell']){
+  const up=side==='buy',pivot=fusionSwingPivot(up?lo:hi,j+8,8,8,!up),scale=res.atr[j];
+  if(pivot!==j||!(scale>0))continue;
+  const before=(up?hi:lo).slice(j-24,j),after=(up?hi:lo).slice(j+1,j+13),price=up?lo[j]:hi[j];
+  const prior=(up?Math.max(...before)-price:price-Math.min(...before))/scale,later=(up?Math.max(...after)-price:price-Math.min(...after))/scale;
+  if(prior>=3&&later>=2.5)refs.push({j,side});
+ }
+ const used=new Set();let matched=0,signals=0;
+ for(const o of res.swing.signals){if(o.tier!=='confirmed'||o.pivot+12>=end)continue;signals++;
+  const k=refs.findIndex((r,k)=>!used.has(k)&&r.side===o.side&&Math.abs(r.j-o.pivot)<=3);
+  if(k>=0){used.add(k);matched++}
+ }
+ return {targets:refs.length,matched,unmatched:signals-matched};
+}
 function fusionSwingDiagnostic(a,res,f,isConfirmed){
  const hi=a.map(q=>q.high),lo=a.map(q=>q.low),refs=[],lookback=fusionInt(f['Swing période amplitude'],3,100),amp=+f['Swing amplitude ATR']||1;
  let lastClosed=-1;for(let i=0;i<a.length;i++){if(!isConfirmed(a[i]))break;lastClosed=i;for(const side of ['buy','sell']){
@@ -2260,7 +2322,7 @@ function fusionDashboard(f,res,a){
  const cell=(label,value,color)=>{const box=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong');small.textContent=label;strong.textContent=value;if(color)strong.style.color=color;box.append(small,strong);grid.append(box)};
  const q=res.snapshot;if(res.swing&&f['Tableau décisionnel']){
   const sw=res.swing,ev=sw.snapshot;
-  cell('Profil Swing',tf==='1D'&&f['Daily filtre dédié']?'1D sélectif':'Commun · '+tf);cell('Seuils achat / vente',f['Swing seuil achat']+' / '+sw.confirmed+' · /100');
+  cell('Profil Swing',sw.structure?'1D — Structure':tf==='1D'&&f['Daily filtre dédié']?'1D — Swing V6.3':'Commun · '+tf);if(sw.structure)cell('Amplitude / retournement',f['Structure 1D amplitude minimale ATR']+' / '+f['Structure 1D retournement ATR']+' ATR');else cell('Seuils achat / vente',f['Swing seuil achat']+' / '+sw.confirmed+' · /100');
   cell('Dernier retournement',ev?(ev.side==='buy'?'Achat':'Vente')+' · '+(ev.tier==='confirmed'?'Confirmé':'Précoce')+' · '+ev.score+'/100':'En attente',ev?.side==='buy'?'#65d88b':ev?'#ff826d':undefined);
   cell('Délai après pivot',ev?ev.delay+' bougie(s)':'N/D');cell('Points précoces',String(sw.signals.filter(o=>o.tier==='early').length));cell('Points confirmés',String(sw.signals.filter(o=>o.tier==='confirmed').length));
  }
@@ -2269,7 +2331,11 @@ function fusionDashboard(f,res,a){
   let last=res.lastConfirmed,stat=q.preview?'LIVE '+(q.preview.side==='buy'?'achat':'vente'):last?.signal?(last.signal.side==='buy'?'Achat':'Vente '+last.signal.reason):q.held?'En position':'En attente';
   cell('État du moteur',stat);cell('Weekly confirmé',q.wk?q.wb?'Haussier':q.wr?'Baissier':'Neutre':'Historique insuffisant');cell('ADX / volume relatif',num(q.adx)+' / '+num(q.vr)+'×');cell('Confirmations achat / vente',q.bc+' / '+q.sc+' · min '+q.req);
  }
- if(res.swing&&f['Swing diagnostic historique']){
+ if(res.swing?.structure&&f['Swing diagnostic historique']){
+  const d=fusionDailyReference(a,res,fusionClosed);
+  cell('Pivots majeurs associés',d.matched+' / '+d.targets);cell('Signaux hors référence',String(d.unmatched));
+  const note=document.createElement('small');note.textContent='Référence historique indépendante : pivots 8/8, amplitude antérieure 3 ATR sur 24 jours, mouvement suivant 2,5 ATR sur 12 jours. Correspondance du pivot à ±3 jours, sans utiliser ces données futures pour les signaux.';el.append(note);
+ }else if(res.swing&&f['Swing diagnostic historique']){
   const classic=fusionSwingDiagnostic(a,{...res,tradeOrders:res.orders},f,fusionClosed),swing=fusionSwingDiagnostic(a,{...res,tradeOrders:res.swing.signals.filter(o=>o.tier==='confirmed')},f,fusionClosed);
   cell('Pivots détectés (Classique)',classic.matched+' / '+classic.targets);cell('Pivots détectés (Swing)',swing.matched+' / '+swing.targets);
   cell('Hors cible (Classique / Swing)',classic.unmatched+' / '+swing.unmatched);cell('Retard moyen (Classique / Swing)',num(classic.delay)+' / '+num(swing.delay)+' bougie(s)');
